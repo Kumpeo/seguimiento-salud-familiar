@@ -1,0 +1,23 @@
+name: Verificar contenedor piloto
+on:
+  push:
+    branches: [piloto-northflank]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f Dockerfile.pilot -t salud-familiar-pilot .
+      - name: Verificar la interfaz y la API
+        run: |
+          set -euo pipefail
+          docker run -d --name salud-pilot -e SALUD_PILOT_HOSTS=127.0.0.1 -p 127.0.0.1:8000:8000 salud-familiar-pilot
+          trap 'docker logs salud-pilot; docker rm -f salud-pilot' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/api/v1/health | jq -e '.status == "ok" and .environment == "pilot"'
+          curl --fail --silent --show-error http://127.0.0.1:8000/ -o /tmp/salud-pilot.html
+          grep -q 'Seguimiento de Salud Familiar' /tmp/salud-pilot.html
+          asset=$(grep -oE '/assets/[^"]+\.js' /tmp/salud-pilot.html | head -1)
+          curl --fail --silent --show-error "http://127.0.0.1:8000${asset}" -o /dev/null
