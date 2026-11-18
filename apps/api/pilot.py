@@ -1,8 +1,9 @@
 import os
 from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -21,6 +22,24 @@ web = Path(__file__).resolve().parent / "web"
 @app.get("/api/v1/health", response_model=Health)
 def health() -> Health:
     return Health(environment="pilot")
+
+
+@app.get("/api/v1/ready")
+def readiness() -> JSONResponse:
+    database_url = os.getenv("SALUD_PILOT_DATABASE_URL")
+    status = "unavailable"
+    if database_url:
+        try:
+            with psycopg.connect(database_url, connect_timeout=3, autocommit=True) as conn:
+                conn.execute("SELECT 1").fetchone()
+            status = "ok"
+        except psycopg.Error:
+            pass
+    return JSONResponse(
+        {"status": status},
+        status_code=200 if status == "ok" else 503,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/")
