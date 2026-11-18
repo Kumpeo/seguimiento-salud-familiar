@@ -6,9 +6,13 @@ permissions:
 jobs:
   keycloak:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Preparar navegador de pruebas
+        run: |
+          python -m pip install playwright==1.58.0
+          python -m playwright install --with-deps chromium
       - name: Arrancar Keycloak y verificar el realm importado
         run: |
           set -euo pipefail
@@ -19,3 +23,11 @@ jobs:
           issuer=http://127.0.0.1:8080/realms/salud-familiar-piloto
           curl --fail --silent --show-error --retry 35 --retry-all-errors --retry-delay 2 --max-time 5 "$issuer/.well-known/openid-configuration" -o oidc.json
           jq -e --arg issuer "$issuer" '.issuer == $issuer and (.code_challenge_methods_supported | index("S256") != null)' oidc.json
+          export SALUD_CI_INITIAL_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SALUD_CI_INITIAL_PASSWORD"
+          kc() { docker compose -f infra/identity/compose.yaml exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+          kc config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$SALUD_KEYCLOAK_ADMIN_PASSWORD"
+          for user in adulto-a adulto-b; do
+            kc set-password -r salud-familiar-piloto --username "$user" --new-password "$SALUD_CI_INITIAL_PASSWORD" --temporary
+          done
+          python infra/identity/check_mfa.py
