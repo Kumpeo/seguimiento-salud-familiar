@@ -1,6 +1,6 @@
 # Puerta A · revisión para aprobación
 
-Base: propuesta 0.3.1 y especificaciones 01–09. El entorno F0 es local y admite exclusivamente pruebas sintéticas. Estado de la revisión: pendiente.
+Base: propuesta 0.3.1 y especificaciones 01–09. F0 incluye desarrollo local y un piloto remoto exclusivamente sintético. Estado de la revisión: pendiente.
 
 ## Matriz de permisos del piloto
 
@@ -31,7 +31,7 @@ El servidor aplica denegación por defecto y verifica hogar, paciente, recurso, 
 
 | Decisión | Propuesta para revisar | Pendiente |
 |---|---|---|
-| ADR-001 Alojamiento | Para acceso remoto sin VPN, evaluar VPS y servidor doméstico detrás de proxy HTTPS, sin puerto público de PostgreSQL. | Confirmar si hay equipo disponible 24/7 o presupuesto para VPS. Comparar conectividad entrante, disponibilidad, mantenimiento, respaldos y costo. |
+| ADR-001 Alojamiento | Piloto sintético verificado en Render y Neon. | Para datos reales, evaluar el computador propio o un VPS según disponibilidad, acceso HTTPS, restricciones de red, respaldo y costo. |
 | ADR-002 Capacidad | Calcular espacio de originales, crecimiento y copias versionadas a partir del inventario. | Estimar cantidad, tamaño total y formatos. |
 | ADR-003 Portal médico | PDF manual primero. Validar el flujo nominal y la revocación antes de activar el acceso en línea. | Decidir si se activa al concluir el piloto o en un hito posterior. |
 | ADR-004 Invitaciones y recuperación | Separar recuperación de adultos del intercambio médico. Evaluar activación nominal manual para el piloto y correo transaccional si se requiere. | Elegir canal antes de construir invitaciones. |
