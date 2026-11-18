@@ -59,13 +59,22 @@ def check_user(browser, name):
         secret = None
         changed = False
         for _ in range(2):
-            page.locator("#password-new, #kc-totp-secret-key").first.wait_for()
+            try:
+                page.locator("#password-new, #totp").first.wait_for(timeout=12000)
+            except Exception:
+                controls = page.locator("input, button, a[id]").evaluate_all(
+                    "(nodes) => nodes.map(n => n.id).filter(Boolean)"
+                )
+                raise RuntimeError(f"Controles de la pantalla de inscripción: {controls}") from None
             if page.locator("#password-new").is_visible():
                 page.locator("#password-new").fill(final)
                 page.locator("#password-confirm").fill(final)
                 page.locator("form button[type=submit], form input[type=submit]").first.click()
                 changed = True
             else:
+                manual = page.locator('a[href*="mode=manual"], a#mode-manual').first
+                if manual.is_visible():
+                    manual.click()
                 secret = page.locator("#kc-totp-secret-key").inner_text()
                 code, step = totp(secret)
                 page.locator("#totp").fill(code)
