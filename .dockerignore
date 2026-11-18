@@ -1,0 +1,13 @@
+**
+!apps/
+!apps/api/
+!apps/api/main.py
+!apps/api/pilot.py
+!apps/api/requirements.txt
+!apps/web/
+!apps/web/package.json
+!apps/web/tsconfig.json
+!apps/web/vite.config.ts
+!apps/web/index.html
+!apps/web/src/
+!apps/web/src/**
