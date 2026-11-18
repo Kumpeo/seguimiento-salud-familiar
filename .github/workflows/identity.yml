@@ -1,0 +1,21 @@
+name: Verificar identidad local
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  keycloak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arrancar Keycloak y verificar el realm importado
+        run: |
+          set -euo pipefail
+          export SALUD_KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SALUD_KEYCLOAK_ADMIN_PASSWORD"
+          trap 'docker compose -f infra/identity/compose.yaml logs --tail 100; docker compose -f infra/identity/compose.yaml down' EXIT
+          docker compose -f infra/identity/compose.yaml up -d
+          issuer=http://127.0.0.1:8080/realms/salud-familiar-piloto
+          curl --fail --silent --show-error --retry 35 --retry-all-errors --retry-delay 2 --max-time 5 "$issuer/.well-known/openid-configuration" -o oidc.json
+          jq -e --arg issuer "$issuer" '.issuer == $issuer and (.code_challenge_methods_supported | index("S256") != null)' oidc.json
