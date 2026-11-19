@@ -5,6 +5,8 @@ import hmac
 import os
 import secrets
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -28,7 +30,6 @@ def start(page, name, password):
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")
     state = secrets.token_urlsafe(24)
-    page.route(CALLBACK + "**", lambda route: route.fulfill(body="Callback de prueba"))
     page.goto(ISSUER + "/protocol/openid-connect/auth?" + urlencode({
         "client_id": "salud-familiar-web",
         "redirect_uri": CALLBACK,
@@ -45,7 +46,7 @@ def start(page, name, password):
 
 
 def check_callback(page, state):
-    page.wait_for_url(CALLBACK + "**")
+    page.wait_for_url(lambda url: url.startswith(CALLBACK + "?"))
     query = parse_qs(urlparse(page.url).query)
     assert query.get("state") == [state] and "code" in query and "error" not in query
 
@@ -97,8 +98,26 @@ def check_user(browser, name):
     print(f"{name}: inscripción y segundo factor verificados")
 
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.launch()
-    for username in ("adulto-a", "adulto-b"):
-        check_user(browser, username)
-    browser.close()
+class CallbackHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(b"Callback de prueba")
+
+    def log_message(self, *_args):
+        # Los parámetros de retorno contienen el código de autorización.
+        return
+
+
+with ThreadingHTTPServer(("127.0.0.1", 5173), CallbackHandler) as server:
+    callback_thread = Thread(target=server.serve_forever, daemon=True)
+    callback_thread.start()
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            for username in ("adulto-a", "adulto-b"):
+                check_user(browser, username)
+            browser.close()
+    finally:
+        server.shutdown()
