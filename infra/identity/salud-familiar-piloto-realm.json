@@ -31,7 +31,10 @@
       "requiredActions": [
         "UPDATE_PASSWORD",
         "CONFIGURE_TOTP"
-      ]
+      ],
+      "firstName": "Adulto",
+      "lastName": "Prueba A",
+      "email": "adulto-a@example.invalid"
     },
     {
       "username": "adulto-b",
@@ -39,7 +42,10 @@
       "requiredActions": [
         "UPDATE_PASSWORD",
         "CONFIGURE_TOTP"
-      ]
+      ],
+      "firstName": "Adulto",
+      "lastName": "Prueba B",
+      "email": "adulto-b@example.invalid"
     }
   ]
 }
