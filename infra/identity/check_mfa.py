@@ -5,8 +5,13 @@ import hmac
 import os
 import secrets
 import time
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -34,7 +39,7 @@ def start(page, name, password):
         "client_id": "salud-familiar-web",
         "redirect_uri": CALLBACK,
         "response_type": "code",
-        "scope": "openid",
+        "scope": "openid profile",
         "state": state,
         "code_challenge": challenge.decode(),
         "code_challenge_method": "S256",
@@ -42,13 +47,14 @@ def start(page, name, password):
     page.locator("#username").fill(name)
     page.locator("#password").fill(password)
     page.locator("#kc-login").click()
-    return state
+    return state, verifier
 
 
 def check_callback(page, state):
     page.wait_for_url(lambda url: url.startswith(CALLBACK + "?"))
     query = parse_qs(urlparse(page.url).query)
     assert query.get("state") == [state] and "code" in query and "error" not in query
+    return query["code"][0]
 
 
 def check_user(browser, name):
@@ -56,7 +62,7 @@ def check_user(browser, name):
     final = secrets.token_urlsafe(32)
     with browser.new_context() as ctx:
         page = ctx.new_page()
-        state = start(page, name, initial)
+        state, _ = start(page, name, initial)
         secret = None
         changed = False
         for _ in range(2):
@@ -86,7 +92,7 @@ def check_user(browser, name):
 
     with browser.new_context() as ctx:
         page = ctx.new_page()
-        state = start(page, name, final)
+        state, verifier = start(page, name, final)
         challenge = page.locator("#otp")
         expect(challenge).to_be_visible()
         while int(time.time()) // 30 <= step:
@@ -94,8 +100,48 @@ def check_user(browser, name):
         code, _ = totp(secret)
         challenge.fill(code)
         page.locator("#kc-login").click()
-        check_callback(page, state)
+        code = check_callback(page, state)
+        subject = authenticated_subject(code, verifier, name)
     print(f"{name}: inscripción y segundo factor verificados")
+    return subject
+
+
+def authenticated_subject(code, verifier, expected_username):
+    endpoint = ISSUER + "/protocol/openid-connect"
+    form = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": "salud-familiar-web",
+        "redirect_uri": CALLBACK,
+        "code": code,
+        "code_verifier": verifier,
+    }).encode()
+    with urlopen(Request(endpoint + "/token", data=form), timeout=10) as response:
+        access_token = json.load(response)["access_token"]
+    request = Request(endpoint + "/userinfo", headers={"Authorization": "Bearer " + access_token})
+    with urlopen(request, timeout=10) as response:
+        identity = json.load(response)
+    assert identity.get("preferred_username") == expected_username, "Cuenta OIDC inesperada"
+    subject = identity.get("sub")
+    assert isinstance(subject, str) and subject, "Identidad OIDC sin identificador"
+    return subject
+
+
+def check_record_permissions(owner, other):
+    # Identidades OIDC reales del entorno de CI y expedientes sintéticos.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from apps.api.access_policy import Action, Grant, Patient, allows
+
+    assert owner != other, "Las cuentas deben tener sujetos OIDC distintos"
+    family = "familia-ci"
+    patient = Patient("expediente-ci", family, False, owner)
+    now = datetime.now(timezone.utc)
+    grant = Grant(other, patient.id, frozenset({Action.READ}), now, now + timedelta(minutes=5))
+    assert allows(owner, family, patient, Action.WRITE, (), now)
+    assert not allows(other, family, patient, Action.READ, (), now)
+    assert allows(other, family, patient, Action.READ, (grant,), now)
+    assert not allows(other, family, patient, Action.WRITE, (grant,), now)
+    assert not allows(other, "otra-familia-ci", patient, Action.READ, (grant,), now)
+    print("Identidades OIDC y permisos del expediente sintético verificados")
 
 
 class CallbackHandler(BaseHTTPRequestHandler):
@@ -116,8 +162,10 @@ with ThreadingHTTPServer(("127.0.0.1", 5173), CallbackHandler) as server:
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            for username in ("adulto-a", "adulto-b"):
-                check_user(browser, username)
+            first = check_user(browser, "adulto-a")
+            second = check_user(browser, "adulto-b")
+            check_record_permissions(first, second)
+            check_record_permissions(second, first)
             browser.close()
     finally:
         server.shutdown()
