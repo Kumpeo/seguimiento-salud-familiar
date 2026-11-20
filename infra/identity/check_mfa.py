@@ -2,19 +2,23 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
-import json
-import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import httpx
+from fastapi.testclient import TestClient
 from playwright.sync_api import expect, sync_playwright
+
+from apps.api.access_policy import Action, Grant, Patient, allows
+from apps.api.main import app
+from apps.api.records import RecordAccess, record_router
 
 ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 CALLBACK = "http://127.0.0.1:5173/"
@@ -101,12 +105,16 @@ def check_user(browser, name):
         challenge.fill(code)
         page.locator("#kc-login").click()
         code = check_callback(page, state)
-        subject = authenticated_subject(code, verifier, name)
+        token = exchange_token(code, verifier)
+        identity = userinfo(token)
+        assert identity and identity.get("preferred_username") == name
+        subject = identity.get("sub")
+        assert isinstance(subject, str) and subject
     print(f"{name}: inscripción y segundo factor verificados")
-    return subject
+    return subject, token
 
 
-def authenticated_subject(code, verifier, expected_username):
+def exchange_token(code, verifier):
     endpoint = ISSUER + "/protocol/openid-connect"
     form = urlencode({
         "grant_type": "authorization_code",
@@ -116,21 +124,25 @@ def authenticated_subject(code, verifier, expected_username):
         "code_verifier": verifier,
     }).encode()
     with urlopen(Request(endpoint + "/token", data=form), timeout=10) as response:
-        access_token = json.load(response)["access_token"]
-    request = Request(endpoint + "/userinfo", headers={"Authorization": "Bearer " + access_token})
-    with urlopen(request, timeout=10) as response:
-        identity = json.load(response)
-    assert identity.get("preferred_username") == expected_username, "Cuenta OIDC inesperada"
-    subject = identity.get("sub")
-    assert isinstance(subject, str) and subject, "Identidad OIDC sin identificador"
-    return subject
+        return json.load(response)["access_token"]
+
+
+def userinfo(token):
+    endpoint = ISSUER + "/protocol/openid-connect/userinfo"
+    response = httpx.get(endpoint, headers={"Authorization": "Bearer " + token}, timeout=10)
+    if response.status_code in (401, 403):
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+def authenticate(token):
+    identity = userinfo(token)
+    subject = identity.get("sub") if identity else None
+    return subject if isinstance(subject, str) and subject else None
 
 
 def check_record_permissions(owner, other):
-    # Identidades OIDC reales del entorno de CI y expedientes sintéticos.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from apps.api.access_policy import Action, Grant, Patient, allows
-
     assert owner != other, "Las cuentas deben tener sujetos OIDC distintos"
     family = "familia-ci"
     patient = Patient("expediente-ci", family, False, owner)
@@ -141,7 +153,46 @@ def check_record_permissions(owner, other):
     assert allows(other, family, patient, Action.READ, (grant,), now)
     assert not allows(other, family, patient, Action.WRITE, (grant,), now)
     assert not allows(other, "otra-familia-ci", patient, Action.READ, (grant,), now)
-    print("Identidades OIDC y permisos del expediente sintético verificados")
+    return patient, grant
+
+
+def check_api_permissions(first, second):
+    records = {}
+    for owner, other in ((first, second), (second, first)):
+        patient, grant = check_record_permissions(owner[0], other[0])
+        for case, family, grants in (
+            ("sin-permiso", patient.family_id, ()),
+            ("delegado", patient.family_id, (grant,)),
+            ("otra-familia", "otra-familia-ci", (grant,)),
+        ):
+            path_id = f"{len(records)}-{case}"
+            record = Patient(path_id, patient.family_id, patient.is_minor, patient.owner_id)
+            scoped_grants = tuple(
+                Grant(g.account_id, path_id, g.scopes, g.starts_at, g.expires_at) for g in grants
+            )
+            records[path_id] = (record, scoped_grants, other[0], family)
+
+    def lookup(subject, patient_id):
+        if patient_id not in records or subject not in (first[0], second[0]):
+            return None
+        patient, grants, delegate, family = records[patient_id]
+        return RecordAccess(family if subject == delegate else patient.family_id, patient, grants)
+
+    app.include_router(record_router(authenticate, lookup))
+    tokens = {first[0]: first[1], second[0]: second[1]}
+    with TestClient(app) as client:
+        for patient_id, (patient, _, delegate, _) in records.items():
+            path = f"/api/v1/expedientes/{patient_id}"
+            assert client.get(path).status_code == 401
+            assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
+            owner_response = client.get(path, headers={"Authorization": f"Bearer {tokens[patient.owner_id]}"})
+            assert owner_response.status_code == 200 and owner_response.json() == {"id": patient_id}
+            response = client.get(path, headers={"Authorization": f"Bearer {tokens[delegate]}"})
+            if patient_id.endswith("-delegado"):
+                assert response.status_code == 200 and response.json() == {"id": patient_id}
+            else:
+                assert response.status_code == 404
+    print("Lectura por API con identidad OIDC y permisos por expediente verificada")
 
 
 class CallbackHandler(BaseHTTPRequestHandler):
@@ -164,8 +215,7 @@ with ThreadingHTTPServer(("127.0.0.1", 5173), CallbackHandler) as server:
             browser = playwright.chromium.launch()
             first = check_user(browser, "adulto-a")
             second = check_user(browser, "adulto-b")
-            check_record_permissions(first, second)
-            check_record_permissions(second, first)
+            check_api_permissions(first, second)
             browser.close()
     finally:
         server.shutdown()
