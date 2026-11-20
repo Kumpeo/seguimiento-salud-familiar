@@ -7,18 +7,22 @@ import os
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
+import psycopg
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect, sync_playwright
 
 from apps.api.access_policy import Action, Grant, Patient, allows
 from apps.api.main import app
-from apps.api.records import RecordAccess, record_router
+from apps.api.record_repository import lookup_record
+from apps.api.records import record_router
 
 ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 CALLBACK = "http://127.0.0.1:5173/"
@@ -153,46 +157,53 @@ def check_record_permissions(owner, other):
     assert allows(other, family, patient, Action.READ, (grant,), now)
     assert not allows(other, family, patient, Action.WRITE, (grant,), now)
     assert not allows(other, "otra-familia-ci", patient, Action.READ, (grant,), now)
-    return patient, grant
+
+
+def seed_records(dsn, first, second):
+    scenarios = {}
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        schema = Path(__file__).resolve().parents[2] / "apps/api/sql/001_records.sql"
+        cur.execute(schema.read_text(encoding="utf-8"))
+        cur.executemany("INSERT INTO record_accounts VALUES (%s)", [(first,), (second,)])
+        for owner, delegate in ((first, second), (second, first)):
+            check_record_permissions(owner, delegate)
+            for case in ("sin-permiso", "delegado", "otra-familia", "revocado", "vencido"):
+                patient_id = f"{len(scenarios)}-{case}"
+                family_id = f"familia-{patient_id}"
+                scenarios[patient_id] = (owner, delegate, case)
+                cur.execute("INSERT INTO record_families VALUES (%s)", (family_id,))
+                cur.execute("INSERT INTO record_memberships VALUES (%s, %s)", (family_id, owner))
+                if case != "otra-familia":
+                    cur.execute("INSERT INTO record_memberships VALUES (%s, %s)", (family_id, delegate))
+                cur.execute("INSERT INTO records VALUES (%s, %s, false, %s)", (patient_id, family_id, owner))
+                if case != "sin-permiso":
+                    now = datetime.now(timezone.utc)
+                    expires = now if case == "vencido" else now + timedelta(minutes=5)
+                    cur.execute(
+                        "INSERT INTO record_grants VALUES (%s, %s, 'read', %s, %s, %s)",
+                        (patient_id, delegate, now - timedelta(minutes=1), expires, case == "revocado"),
+                    )
+    return scenarios
 
 
 def check_api_permissions(first, second):
-    records = {}
-    for owner, other in ((first, second), (second, first)):
-        patient, grant = check_record_permissions(owner[0], other[0])
-        for case, family, grants in (
-            ("sin-permiso", patient.family_id, ()),
-            ("delegado", patient.family_id, (grant,)),
-            ("otra-familia", "otra-familia-ci", (grant,)),
-        ):
-            path_id = f"{len(records)}-{case}"
-            record = Patient(path_id, patient.family_id, patient.is_minor, patient.owner_id)
-            scoped_grants = tuple(
-                Grant(g.account_id, path_id, g.scopes, g.starts_at, g.expires_at) for g in grants
-            )
-            records[path_id] = (record, scoped_grants, other[0], family)
-
-    def lookup(subject, patient_id):
-        if patient_id not in records or subject not in (first[0], second[0]):
-            return None
-        patient, grants, delegate, family = records[patient_id]
-        return RecordAccess(family if subject == delegate else patient.family_id, patient, grants)
-
-    app.include_router(record_router(authenticate, lookup))
+    dsn = os.environ["SALUD_RECORDS_CI_DSN"]
+    scenarios = seed_records(dsn, first[0], second[0])
+    app.include_router(record_router(authenticate, partial(lookup_record, dsn)))
     tokens = {first[0]: first[1], second[0]: second[1]}
     with TestClient(app) as client:
-        for patient_id, (patient, _, delegate, _) in records.items():
+        for patient_id, (owner, delegate, case) in scenarios.items():
             path = f"/api/v1/expedientes/{patient_id}"
             assert client.get(path).status_code == 401
             assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
-            owner_response = client.get(path, headers={"Authorization": f"Bearer {tokens[patient.owner_id]}"})
+            owner_response = client.get(path, headers={"Authorization": f"Bearer {tokens[owner]}"})
             assert owner_response.status_code == 200 and owner_response.json() == {"id": patient_id}
             response = client.get(path, headers={"Authorization": f"Bearer {tokens[delegate]}"})
-            if patient_id.endswith("-delegado"):
+            if case == "delegado":
                 assert response.status_code == 200 and response.json() == {"id": patient_id}
             else:
                 assert response.status_code == 404
-    print("Lectura por API con identidad OIDC y permisos por expediente verificada")
+    print("Lectura por API con identidad OIDC y permisos en PostgreSQL verificada")
 
 
 class CallbackHandler(BaseHTTPRequestHandler):
