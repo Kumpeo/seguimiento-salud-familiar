@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +22,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from apps.api.access_policy import Action, Grant, Patient, allows
 from apps.api.main import app
-from apps.api.record_repository import lookup_record
+from apps.api.record_repository import audit_record_read, lookup_record
 from apps.api.records import record_router
 
 ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
@@ -162,8 +163,9 @@ def check_record_permissions(owner, other):
 def seed_records(dsn, first, second):
     scenarios = {}
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
-        schema = Path(__file__).resolve().parents[2] / "apps/api/sql/001_records.sql"
-        cur.execute(schema.read_text(encoding="utf-8"))
+        schema_dir = Path(__file__).resolve().parents[2] / "apps/api/sql"
+        for schema in sorted(schema_dir.glob("*.sql")):
+            cur.execute(schema.read_text(encoding="utf-8"))
         cur.executemany("INSERT INTO record_accounts VALUES (%s)", [(first,), (second,)])
         for owner, delegate in ((first, second), (second, first)):
             check_record_permissions(owner, delegate)
@@ -189,20 +191,40 @@ def seed_records(dsn, first, second):
 def check_api_permissions(first, second):
     dsn = os.environ["SALUD_RECORDS_CI_DSN"]
     scenarios = seed_records(dsn, first[0], second[0])
-    app.include_router(record_router(authenticate, partial(lookup_record, dsn)))
+    app.include_router(
+        record_router(authenticate, partial(lookup_record, dsn), partial(audit_record_read, dsn))
+    )
+    expected_audit = Counter()
     tokens = {first[0]: first[1], second[0]: second[1]}
     with TestClient(app) as client:
         for patient_id, (owner, delegate, case) in scenarios.items():
             path = f"/api/v1/expedientes/{patient_id}"
             assert client.get(path).status_code == 401
             assert client.get(path, headers={"Authorization": "Bearer invalid"}).status_code == 401
+            expected_audit[(None, None, "unauthenticated")] += 2
             owner_response = client.get(path, headers={"Authorization": f"Bearer {tokens[owner]}"})
             assert owner_response.status_code == 200 and owner_response.json() == {"id": patient_id}
+            expected_audit[(owner, patient_id, "allowed")] += 1
             response = client.get(path, headers={"Authorization": f"Bearer {tokens[delegate]}"})
             if case == "delegado":
                 assert response.status_code == 200 and response.json() == {"id": patient_id}
+                expected_audit[(delegate, patient_id, "allowed")] += 1
             else:
                 assert response.status_code == 404
+                audited_id = None if case == "otra-familia" else patient_id
+                expected_audit[(delegate, audited_id, "denied")] += 1
+        path = f"/api/v1/expedientes/{patient_id}"
+        # Simula una indisponibilidad de la tabla en la base desechable de CI.
+        with psycopg.connect(dsn) as conn:
+            conn.execute("ALTER TABLE record_read_audit RENAME TO record_read_audit_unavailable")
+        response = client.get(path, headers={"Authorization": f"Bearer {tokens[owner]}"})
+        assert response.status_code == 503
+    with psycopg.connect(dsn) as conn:
+        actual_audit = conn.execute(
+            "SELECT actor_subject, record_id, outcome FROM record_read_audit_unavailable"
+        ).fetchall()
+    assert Counter(actual_audit) == expected_audit
+    print("Auditoría de lectura y bloqueo ante indisponibilidad verificados")
     print("Lectura por API con identidad OIDC y permisos en PostgreSQL verificada")
 
 

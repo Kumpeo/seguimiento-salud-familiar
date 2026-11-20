@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 
 from fastapi import APIRouter, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,6 +19,12 @@ class RecordAccess:
     grants: tuple[Grant, ...] = ()
 
 
+class ReadOutcome(StrEnum):
+    ALLOWED = "allowed"
+    DENIED = "denied"
+    UNAUTHENTICATED = "unauthenticated"
+
+
 class RecordSummary(BaseModel):
     id: str
 
@@ -25,8 +32,9 @@ class RecordSummary(BaseModel):
 def record_router(
     authenticate: Callable[[str], str | None],
     lookup: Callable[[str, str], RecordAccess | None],
+    audit: Callable[[str | None, str | None, ReadOutcome], None],
 ) -> APIRouter:
-    """Recibe un verificador de tokens y una consulta de acceso del servidor."""
+    """Recibe las dependencias de identidad, acceso y auditoría del servidor."""
     router = APIRouter()
     bearer = HTTPBearer(auto_error=False)
 
@@ -37,12 +45,15 @@ def record_router(
     ) -> RecordSummary:
         subject = authenticate(credentials.credentials) if credentials else None
         if subject is None:
+            audit(None, None, ReadOutcome.UNAUTHENTICATED)
             raise HTTPException(401, "Se requiere autenticación", headers={"WWW-Authenticate": "Bearer"})
         access = lookup(subject, patient_id)
         if access is None or not allows(
             subject, access.family_id, access.patient, Action.READ, access.grants, datetime.now(UTC)
         ):
+            audit(subject, access.patient.id if access else None, ReadOutcome.DENIED)
             raise HTTPException(404, "Expediente no encontrado")
+        audit(subject, access.patient.id, ReadOutcome.ALLOWED)
         return RecordSummary(id=access.patient.id)
 
     return router

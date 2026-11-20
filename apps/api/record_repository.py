@@ -1,10 +1,11 @@
 """Consulta de acceso por expediente en PostgreSQL."""
 
 import psycopg
+from fastapi import HTTPException
 from psycopg.rows import dict_row
 
 from .access_policy import Action, Grant, Patient
-from .records import RecordAccess
+from .records import ReadOutcome, RecordAccess
 
 
 def lookup_record(dsn: str, subject: str, patient_id: str) -> RecordAccess | None:
@@ -40,3 +41,16 @@ def lookup_record(dsn: str, subject: str, patient_id: str) -> RecordAccess | Non
         if row["scope"] is not None
     )
     return RecordAccess(patient.family_id, patient, grants)
+
+
+def audit_record_read(
+    dsn: str, subject: str | None, patient_id: str | None, outcome: ReadOutcome
+) -> None:
+    try:
+        with psycopg.connect(dsn, connect_timeout=5, options="-c statement_timeout=5000") as conn:
+            conn.execute(
+                "INSERT INTO record_read_audit (actor_subject, record_id, outcome) VALUES (%s, %s, %s)",
+                (subject, patient_id, outcome.value),
+            )
+    except psycopg.Error as exc:
+        raise HTTPException(503, "Auditoría temporalmente no disponible") from exc
