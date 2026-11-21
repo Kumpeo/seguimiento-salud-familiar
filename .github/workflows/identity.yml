@@ -1,0 +1,53 @@
+name: Verificar identidad local
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  keycloak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar navegador de pruebas
+        run: |
+          python -m pip install -r apps/api/requirements-dev.txt playwright==1.58.0
+          if command -v google-chrome >/dev/null; then
+            python -m playwright install chromium --only-shell
+          else
+            python -m playwright install --with-deps chromium --only-shell
+          fi
+      - name: Arrancar Keycloak y verificar el realm importado
+        env:
+          SALUD_RECORDS_CI_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          set -euo pipefail
+          export SALUD_KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SALUD_KEYCLOAK_ADMIN_PASSWORD"
+          trap 'docker compose -f infra/identity/compose.yaml logs --tail 100; docker compose -f infra/identity/compose.yaml down' EXIT
+          docker compose -f infra/identity/compose.yaml up -d
+          issuer=http://127.0.0.1:8080/realms/salud-familiar-piloto
+          curl --fail --silent --show-error --retry 35 --retry-all-errors --retry-delay 2 --max-time 5 "$issuer/.well-known/openid-configuration" -o oidc.json
+          jq -e --arg issuer "$issuer" '.issuer == $issuer and (.code_challenge_methods_supported | index("S256") != null)' oidc.json
+          export SALUD_CI_INITIAL_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SALUD_CI_INITIAL_PASSWORD"
+          kc() { docker compose -f infra/identity/compose.yaml exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+          kc config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$SALUD_KEYCLOAK_ADMIN_PASSWORD"
+          for user in adulto-a adulto-b; do
+            kc set-password -r salud-familiar-piloto --username "$user" --new-password "$SALUD_CI_INITIAL_PASSWORD" --temporary
+          done
+          python -m infra.identity.check_mfa

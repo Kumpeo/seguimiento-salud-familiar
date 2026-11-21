@@ -26,6 +26,24 @@ Abre http://127.0.0.1:5173 y pulsa **Comprobar conexión**. Si Vite encuentra el
 
 Para iniciar la API con PostgreSQL local como alternativa, arranca Docker, define `SALUD_DEV_DB_PASSWORD` en el entorno con un valor exclusivo de desarrollo y ejecuta `docker compose up --build`. Solo se publica la API en loopback. El endpoint de salud comprueba la API y el servicio PostgreSQL queda preparado para las migraciones del siguiente hito.
 
+## Arranque local del piloto de expedientes
+
+El arranque de F1 usa una base exclusivamente sintética. Define `SALUD_RECORDS_DSN`,
+`SALUD_OIDC_ISSUER` y `SALUD_OIDC_MFA_ACR` en el entorno. El realm local incluido configura la audiencia `salud-familiar-api` y el nivel
+de autenticación `2` para el flujo con TOTP. Usa los sujetos OIDC de las cuentas
+ficticias al poblar expedientes y permisos.
+
+Desde la raíz del repositorio, aplica las migraciones y arranca la fábrica del piloto.
+
+```powershell
+.\.venv\Scripts\python -m apps.api.migrate_records
+.\.venv\Scripts\python -m uvicorn apps.api.main:create_pilot_app --factory --host 127.0.0.1 --port 8000
+```
+
+Para solicitar acceso a los expedientes, el cliente web debe iniciar OIDC
+con `acr_values=2`. La primera inscripción usa el nivel `1`; después de
+inscribirse, inicia una sesión nueva con el nivel `2`.
+
 ## Pruebas
 
 ```powershell

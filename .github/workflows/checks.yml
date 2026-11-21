@@ -12,7 +12,7 @@ jobs:
           python-version: '3.13'
       - run: pip install -r apps/api/requirements-dev.txt
       - run: ruff check apps/api
-      - run: pytest -q apps/api
+      - run: python -m pytest -q apps/api
   web:
     runs-on: ubuntu-latest
     defaults:
