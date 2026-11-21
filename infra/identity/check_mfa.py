@@ -10,7 +10,6 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -22,6 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from apps.api.access_policy import Action, Grant, Patient, allows
 from apps.api.main import app
+from apps.api.migrate_records import migrate
 from apps.api.record_repository import audit_record_read, lookup_record
 from apps.api.records import record_router
 
@@ -162,10 +162,9 @@ def check_record_permissions(owner, other):
 
 def seed_records(dsn, first, second):
     scenarios = {}
+    migrate(dsn)
+    migrate(dsn)
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
-        schema_dir = Path(__file__).resolve().parents[2] / "apps/api/sql"
-        for schema in sorted(schema_dir.glob("*.sql")):
-            cur.execute(schema.read_text(encoding="utf-8"))
         cur.executemany("INSERT INTO record_accounts VALUES (%s)", [(first,), (second,)])
         for owner, delegate in ((first, second), (second, first)):
             check_record_permissions(owner, delegate)
