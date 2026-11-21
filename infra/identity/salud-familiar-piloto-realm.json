@@ -20,8 +20,23 @@
         "http://127.0.0.1:5173"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
-      }
+        "pkce.code.challenge.method": "S256",
+        "acr.loa.map": "{\"2\":2}"
+      },
+      "authenticationFlowBindingOverrides": {
+        "browser": "f07c857d-b517-45c7-b168-6391451d8b85"
+      },
+      "protocolMappers": [
+        {
+          "name": "Audiencia de expedientes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "salud-familiar-api",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -46,6 +61,59 @@
       "firstName": "Adulto",
       "lastName": "Prueba B",
       "email": "adulto-b@example.invalid"
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "Nivel MFA del piloto",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "0"
+      }
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "id": "f07c857d-b517-45c7-b168-6391451d8b85",
+      "alias": "Expedientes del piloto",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        },
+        {
+          "flowAlias": "TOTP del piloto",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20
+        }
+      ]
+    },
+    {
+      "alias": "TOTP del piloto",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "Nivel MFA del piloto",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20
+        }
+      ]
     }
   ]
 }

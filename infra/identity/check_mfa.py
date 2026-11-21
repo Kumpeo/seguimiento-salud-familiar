@@ -8,7 +8,6 @@ import secrets
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from urllib.request import Request, urlopen
@@ -20,10 +19,8 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect, sync_playwright
 
 from apps.api.access_policy import Action, Grant, Patient, allows
-from apps.api.main import app
+from apps.api.main import create_pilot_app
 from apps.api.migrate_records import migrate
-from apps.api.record_repository import audit_record_read, lookup_record
-from apps.api.records import record_router
 
 ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 CALLBACK = "http://127.0.0.1:5173/"
@@ -40,7 +37,7 @@ def totp(secret):
     return f"{(int.from_bytes(digest[offset:offset + 4], 'big') & 0x7fffffff) % 1000000:06d}", step
 
 
-def start(page, name, password):
+def start(page, name, password, acr="1"):
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")
     state = secrets.token_urlsafe(24)
@@ -49,6 +46,7 @@ def start(page, name, password):
         "redirect_uri": CALLBACK,
         "response_type": "code",
         "scope": "openid profile",
+        "acr_values": acr,
         "state": state,
         "code_challenge": challenge.decode(),
         "code_challenge_method": "S256",
@@ -71,7 +69,7 @@ def check_user(browser, name):
     final = secrets.token_urlsafe(32)
     with browser.new_context() as ctx:
         page = ctx.new_page()
-        state, _ = start(page, name, initial)
+        state, enrollment_verifier = start(page, name, initial)
         secret = None
         changed = False
         for _ in range(2):
@@ -97,11 +95,11 @@ def check_user(browser, name):
                 page.locator("#userLabel").fill("Autenticador de prueba")
                 page.locator("form button[type=submit], form input[type=submit]").first.click()
         assert changed and secret
-        check_callback(page, state)
+        enrollment_token = exchange_token(check_callback(page, state), enrollment_verifier)
 
     with browser.new_context() as ctx:
         page = ctx.new_page()
-        state, verifier = start(page, name, final)
+        state, verifier = start(page, name, final, acr="2")
         challenge = page.locator("#otp")
         expect(challenge).to_be_visible()
         while int(time.time()) // 30 <= step:
@@ -116,7 +114,7 @@ def check_user(browser, name):
         subject = identity.get("sub")
         assert isinstance(subject, str) and subject
     print(f"{name}: inscripción y segundo factor verificados")
-    return subject, token
+    return subject, token, enrollment_token
 
 
 def exchange_token(code, verifier):
@@ -139,12 +137,6 @@ def userinfo(token):
         return None
     response.raise_for_status()
     return response.json()
-
-
-def authenticate(token):
-    identity = userinfo(token)
-    subject = identity.get("sub") if identity else None
-    return subject if isinstance(subject, str) and subject else None
 
 
 def check_record_permissions(owner, other):
@@ -190,12 +182,21 @@ def seed_records(dsn, first, second):
 def check_api_permissions(first, second):
     dsn = os.environ["SALUD_RECORDS_CI_DSN"]
     scenarios = seed_records(dsn, first[0], second[0])
-    app.include_router(
-        record_router(authenticate, partial(lookup_record, dsn), partial(audit_record_read, dsn))
-    )
+    os.environ["SALUD_RECORDS_DSN"] = dsn
+    os.environ["SALUD_OIDC_ISSUER"] = ISSUER
+    os.environ["SALUD_OIDC_MFA_ACR"] = "2"
+    app = create_pilot_app()
     expected_audit = Counter()
     tokens = {first[0]: first[1], second[0]: second[1]}
     with TestClient(app) as client:
+        for subject, _, enrollment_token in (first, second):
+            patient_id = next(key for key, scenario in scenarios.items() if scenario[0] == subject)
+            response = client.get(
+                f"/api/v1/expedientes/{patient_id}",
+                headers={"Authorization": f"Bearer {enrollment_token}"},
+            )
+            assert response.status_code == 401
+            expected_audit[(None, None, "unauthenticated")] += 1
         for patient_id, (owner, delegate, case) in scenarios.items():
             path = f"/api/v1/expedientes/{patient_id}"
             assert client.get(path).status_code == 401

@@ -29,10 +29,9 @@ Para iniciar la API con PostgreSQL local como alternativa, arranca Docker, defin
 ## Arranque local del piloto de expedientes
 
 El arranque de F1 usa una base exclusivamente sintética. Define `SALUD_RECORDS_DSN`,
-`SALUD_OIDC_ISSUER` y `SALUD_OIDC_MFA_ACR` en el entorno. Configura en Keycloak una
-audiencia `salud-familiar-api` para el cliente `salud-familiar-web` y un flujo
-que emita el ACR configurado únicamente después del segundo factor. Usa los
-sujetos OIDC de las cuentas ficticias al poblar expedientes y permisos.
+`SALUD_OIDC_ISSUER` y `SALUD_OIDC_MFA_ACR` en el entorno. El realm local incluido configura la audiencia `salud-familiar-api` y el nivel
+de autenticación `2` para el flujo con TOTP. Usa los sujetos OIDC de las cuentas
+ficticias al poblar expedientes y permisos.
 
 Desde la raíz del repositorio, aplica las migraciones y arranca la fábrica del piloto.
 
@@ -41,11 +40,9 @@ Desde la raíz del repositorio, aplica las migraciones y arranca la fábrica del
 .\.venv\Scripts\python -m uvicorn apps.api.main:create_pilot_app --factory --host 127.0.0.1 --port 8000
 ```
 
-La prueba de arranque usa tokens firmados de prueba para verificar el requisito
-de audiencia y ACR. La prueba de identidad usa el realm local de CI para
-verificar la inscripción, el desafío TOTP, permisos y auditoría con PostgreSQL.
-La configuración del flujo que emite el ACR específico debe verificarse en el
-proveedor elegido antes de habilitar este arranque en un entorno remoto.
+Para solicitar acceso a los expedientes, el cliente web debe iniciar OIDC
+con `acr_values=2`. La primera inscripción usa el nivel `1`; después de
+inscribirse, inicia una sesión nueva con el nivel `2`.
 
 ## Pruebas
 
