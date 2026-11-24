@@ -38,7 +38,8 @@ jobs:
           dsn = os.environ["SALUD_RECORDS_DSN"]
           migrate(dsn)
           migrate(dsn)
-          digest = hashlib.sha256(b"documento ficticio").hexdigest()
+          sample = b"documento ficticio"
+          digest = hashlib.sha256(sample).hexdigest()
           insert_document = """
               INSERT INTO documents (id, patient_id, storage_key, sha256, mime, size_bytes, source)
               VALUES (%s, %s, %s, %s, 'application/pdf', %s, 'ficticio')
@@ -46,14 +47,14 @@ jobs:
           """
           with psycopg.connect(dsn) as conn:
               conn.execute("INSERT INTO record_families VALUES ('fake-family')")
-              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', false)")
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', true)")
               for key in ("fake-1", "fake-2"):
-                  row = conn.execute(insert_document, (uuid.uuid4(), "fake-record", key, digest, 18)).fetchone()
+                  row = conn.execute(insert_document, (uuid.uuid4(), "fake-record", key, digest, len(sample))).fetchone()
                   assert row == ("documental", None)
               for patient, key, value, size, expected in (
-                  ("missing", "fake-3", digest, 18, psycopg.errors.ForeignKeyViolation),
-                  ("fake-record", "fake-1", digest, 18, psycopg.errors.UniqueViolation),
-                  ("fake-record", "fake-3", "bad-hash", 18, psycopg.errors.CheckViolation),
+                  ("missing", "fake-3", digest, len(sample), psycopg.errors.ForeignKeyViolation),
+                  ("fake-record", "fake-1", digest, len(sample), psycopg.errors.UniqueViolation),
+                  ("fake-record", "fake-3", "bad-hash", len(sample), psycopg.errors.CheckViolation),
                   ("fake-record", "fake-3", digest, 0, psycopg.errors.CheckViolation),
               ):
                   try:
