@@ -51,4 +51,24 @@ jobs:
               assert conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0] == count
               assert conn.execute("SELECT patient_id FROM encounters WHERE id = %s", (encounter,)).fetchone() == ("fake-record",)
           print("Migración, integridad referencial y reaplicación verificadas")
+          from apps.api.encounter_repository import list_encounters
+
+          earlier = uuid.UUID(int=1)
+          tied_first = uuid.UUID(int=2)
+          tied_last = uuid.UUID(int=3)
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('other-record', 'fake-family', true)")
+              conn.execute("DELETE FROM encounters WHERE id = %s", (encounter,))
+              insert = "INSERT INTO encounters (id, patient_id, occurred_at) VALUES (%s, %s, %s)"
+              for row in (
+                  (tied_first, "fake-record", "2026-01-02T10:00:00Z"),
+                  (earlier, "fake-record", "2026-01-01T10:00:00Z"),
+                  (tied_last, "fake-record", "2026-01-02T10:00:00Z"),
+                  (uuid.UUID(int=4), "other-record", "2026-01-03T10:00:00Z"),
+              ):
+                  conn.execute(insert, row)
+          assert [row.id for row in list_encounters(dsn, "fake-record")] == [tied_last, tied_first, earlier]
+          assert [row.id for row in list_encounters(dsn, "fake-record", limit=1)] == [tied_last]
+          assert list_encounters(dsn, "missing-record") == []
+          print("Aislamiento, orden y límite de encuentros verificados")
           PY
