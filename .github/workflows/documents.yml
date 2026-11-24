@@ -1,0 +1,67 @@
+name: Verificar esquema de documentos
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Verificar metadatos ficticios
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          import uuid
+
+          import psycopg
+
+          from apps.api.migrate_records import migrate
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          migrate(dsn)
+          digest = hashlib.sha256(b"documento ficticio").hexdigest()
+          insert_document = """
+              INSERT INTO documents (id, patient_id, storage_key, sha256, mime, size_bytes, source)
+              VALUES (%s, %s, %s, %s, 'application/pdf', %s, 'ficticio')
+              RETURNING verification, document_date
+          """
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO record_families VALUES ('fake-family')")
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', false)")
+              for key in ("fake-1", "fake-2"):
+                  row = conn.execute(insert_document, (uuid.uuid4(), "fake-record", key, digest, 18)).fetchone()
+                  assert row == ("documental", None)
+              for patient, key, value, size, expected in (
+                  ("missing", "fake-3", digest, 18, psycopg.errors.ForeignKeyViolation),
+                  ("fake-record", "fake-1", digest, 18, psycopg.errors.UniqueViolation),
+                  ("fake-record", "fake-3", "bad-hash", 18, psycopg.errors.CheckViolation),
+                  ("fake-record", "fake-3", digest, 0, psycopg.errors.CheckViolation),
+              ):
+                  try:
+                      with conn.transaction():
+                          conn.execute(insert_document, (uuid.uuid4(), patient, key, value, size))
+                  except expected:
+                      pass
+                  else:
+                      raise AssertionError(f"Se esperaba {expected.__name__}")
+              assert conn.execute("SELECT count(*) FROM documents").fetchone() == (2,)
+          PY
