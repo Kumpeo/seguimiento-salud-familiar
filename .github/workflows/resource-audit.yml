@@ -63,4 +63,25 @@ jobs:
                   else:
                       raise AssertionError("Evento inconsistente aceptado")
               assert conn.execute("SELECT count(*) FROM resource_audit").fetchone() == (4,)
+          from apps.api.records import ReadOutcome
+          from apps.api.resource_audit import insert_resource_audit
+          with psycopg.connect(dsn) as conn:
+              insert_resource_audit(
+                  conn, subject="fake-account", patient_id="fake-record",
+                  resource_type="encounter", resource_id=resource,
+                  action="create", outcome=ReadOutcome.ALLOWED,
+              )
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute(
+                  "SELECT resource_type, action, outcome FROM resource_audit WHERE resource_id = %s AND resource_type = 'encounter'",
+                  (resource,),
+              ).fetchone() == ("encounter", "create", "allowed")
+              insert_resource_audit(
+                  conn, subject="fake-account", patient_id="fake-record",
+                  resource_type="document", resource_id=None,
+                  action="read", outcome=ReadOutcome.ALLOWED,
+              )
+              conn.rollback()
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM resource_audit").fetchone() == (5,)
           PY
