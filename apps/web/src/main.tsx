@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { EncounterPreview } from './EncounterPreview'
 import './styles.css'
 
 function App() {
@@ -36,6 +37,7 @@ function App() {
         <p role="status">{status}</p>
         <button type="button" onClick={checkApi} disabled={checking}>Comprobar conexión</button>
       </section>
+      <EncounterPreview />
     </main>
   )
 }
