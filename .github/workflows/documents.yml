@@ -65,4 +65,23 @@ jobs:
                   else:
                       raise AssertionError(f"Se esperaba {expected.__name__}")
               assert conn.execute("SELECT count(*) FROM documents").fetchone() == (2,)
+          from datetime import date
+          from apps.api.document_repository import DocumentMetadata, insert_document as save_document, list_documents
+
+          document = DocumentMetadata(uuid.uuid4(), digest, "application/pdf", len(sample), "ficticio", date(2026, 1, 5))
+          other = DocumentMetadata(uuid.uuid4(), digest, "application/pdf", len(sample), "ficticio", date(2026, 1, 6))
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('other-record', 'fake-family', true)")
+              save_document(conn, "fake-record", "fake-3", document)
+              save_document(conn, "other-record", "fake-4", other)
+          assert list_documents(dsn, "fake-record", limit=1) == [document]
+          assert list_documents(dsn, "other-record") == [other]
+          assert len(list_documents(dsn, "fake-record")) == 3
+          assert list_documents(dsn, "missing-record") == []
+          rolled_back = DocumentMetadata(uuid.uuid4(), digest, "application/pdf", len(sample), "ficticio", None)
+          with psycopg.connect(dsn) as conn:
+              save_document(conn, "fake-record", "fake-5", rolled_back)
+              conn.rollback()
+          assert len(list_documents(dsn, "fake-record")) == 3
+          print("Persistencia, orden, aislamiento y reversión verificados")
           PY
