@@ -9,3 +9,10 @@ h2 { margin: 0; font-size: 1.25rem; }
 button { border: 0; border-radius: .25rem; padding: .75rem 1rem; background: #175747; color: white; font: inherit; cursor: pointer; }
 button:focus-visible { outline: 3px solid #143636; outline-offset: 3px; }
 button:disabled { opacity: .65; cursor: wait; }
+select { padding: .5rem; font: inherit; color: inherit; background: white; border: 1px solid #627d72; border-radius: .25rem; }
+select:focus-visible { outline: 3px solid #143636; outline-offset: 3px; }
+.encounter-list { list-style: none; padding: 0; margin: 1rem 0 0; }
+.encounter-list li { padding: 1rem 0 1rem 1rem; border-left: 3px solid #236959; border-bottom: 1px solid #becbc0; }
+.encounter-list h3 { margin: .4rem 0; font-size: 1.1rem; }
+.encounter-list p { margin: .25rem 0; }
+.encounter-list time { font-size: .9rem; font-weight: 600; }

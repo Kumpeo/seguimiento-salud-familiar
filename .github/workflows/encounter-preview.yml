@@ -1,0 +1,48 @@
+name: Verificar cronología web
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm --prefix apps/web install
+      - run: npm --prefix apps/web run build
+      - run: |
+          python -m pip install playwright==1.58.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Probar cronología ficticia en navegador
+        run: |
+          set -euo pipefail
+          npm --prefix apps/web run dev -- --host 127.0.0.1 --port 5173 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:5173/ > /dev/null
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              page = browser.new_page(viewport={"width": 375, "height": 812})
+              page.goto("http://127.0.0.1:5173/")
+              section = page.get_by_role("region", name="Cronología de encuentros")
+              expect(section.get_by_text("Expediente de ejemplo", exact=False)).to_be_visible()
+              expect(section.get_by_role("listitem")).to_have_count(2)
+              expect(section.get_by_text("Especialidad sin registro")).to_be_visible()
+              expect(section.get_by_role("listitem").first).to_contain_text("Medicina general")
+              section.get_by_label("Especialidad").select_option("Medicina general")
+              expect(section.get_by_role("listitem")).to_have_count(1)
+              expect(section.get_by_role("status")).to_have_text("1 encuentros")
+              section.get_by_label("Especialidad").select_option("")
+              expect(section.get_by_role("listitem")).to_have_count(2)
+              assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+              browser.close()
+          PY
