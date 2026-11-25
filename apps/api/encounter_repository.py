@@ -1,4 +1,4 @@
-"""Consulta de encuentros para un expediente previamente autorizado."""
+"""Persistencia de encuentros para un expediente previamente autorizado."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -32,3 +32,28 @@ def list_encounters(dsn: str, patient_id: str, *, limit: int = 50) -> list[Encou
             """,
             (patient_id, limit),
         ).fetchall()
+
+
+def insert_encounter(
+    conn: psycopg.Connection,
+    patient_id: str,
+    encounter: Encounter,
+) -> None:
+    """Escribe dentro de la transacción del llamador para incluir la auditoría."""
+    if encounter.occurred_at.utcoffset() is None:
+        raise ValueError("occurred_at must include a timezone")
+
+    conn.execute(
+        """
+        INSERT INTO encounters (id, patient_id, occurred_at, specialty, practitioner, notes)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            encounter.id,
+            patient_id,
+            encounter.occurred_at,
+            encounter.specialty,
+            encounter.practitioner,
+            encounter.notes,
+        ),
+    )
