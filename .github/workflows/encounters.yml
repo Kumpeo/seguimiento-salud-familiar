@@ -51,7 +51,8 @@ jobs:
               assert conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0] == count
               assert conn.execute("SELECT patient_id FROM encounters WHERE id = %s", (encounter,)).fetchone() == ("fake-record",)
           print("Migración, integridad referencial y reaplicación verificadas")
-          from apps.api.encounter_repository import list_encounters
+          from apps.api.encounter_repository import Encounter, insert_encounter, list_encounters
+          from datetime import datetime, UTC
 
           earlier = uuid.UUID(int=1)
           tied_first = uuid.UUID(int=2)
@@ -71,4 +72,24 @@ jobs:
           assert [row.id for row in list_encounters(dsn, "fake-record", limit=1)] == [tied_last]
           assert list_encounters(dsn, "missing-record") == []
           print("Aislamiento, orden y límite de encuentros verificados")
+          entry = Encounter(uuid.uuid4(), datetime(2026, 1, 5, tzinfo=UTC), "Área ficticia", None, "Nota ficticia")
+          with psycopg.connect(dsn) as conn:
+              insert_encounter(conn, "fake-record", entry)
+          assert list_encounters(dsn, "fake-record", limit=1) == [entry]
+          assert entry.id not in [row.id for row in list_encounters(dsn, "other-record")]
+
+          rolled_back = Encounter(uuid.uuid4(), entry.occurred_at, None, None, None)
+          with psycopg.connect(dsn) as conn:
+              insert_encounter(conn, "fake-record", rolled_back)
+              conn.rollback()
+          assert rolled_back.id not in [row.id for row in list_encounters(dsn, "fake-record")]
+          with psycopg.connect(dsn) as conn:
+              naive = Encounter(uuid.uuid4(), entry.occurred_at.replace(tzinfo=None), None, None, None)
+              try:
+                  insert_encounter(conn, "fake-record", naive)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Se aceptó una fecha sin zona horaria")
+          print("Persistencia, pertenencia y reversión transaccional verificadas")
           PY
