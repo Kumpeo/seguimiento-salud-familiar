@@ -29,6 +29,28 @@ class RecordSummary(BaseModel):
     id: str
 
 
+def require_record_read(
+    patient_id: str,
+    credentials: HTTPAuthorizationCredentials | None,
+    authenticate: Callable[[str], str | None],
+    lookup: Callable[[str, str], RecordAccess | None],
+    audit: Callable[[str | None, str | None, ReadOutcome], None],
+) -> Patient:
+    """Autoriza la lectura y exige que quede auditada antes de devolver el expediente."""
+    subject = authenticate(credentials.credentials) if credentials else None
+    if subject is None:
+        audit(None, None, ReadOutcome.UNAUTHENTICATED)
+        raise HTTPException(401, "Se requiere autenticación", headers={"WWW-Authenticate": "Bearer"})
+    access = lookup(subject, patient_id)
+    if access is None or not allows(
+        subject, access.family_id, access.patient, Action.READ, access.grants, datetime.now(UTC)
+    ):
+        audit(subject, access.patient.id if access else None, ReadOutcome.DENIED)
+        raise HTTPException(404, "Expediente no encontrado")
+    audit(subject, access.patient.id, ReadOutcome.ALLOWED)
+    return access.patient
+
+
 def record_router(
     authenticate: Callable[[str], str | None],
     lookup: Callable[[str, str], RecordAccess | None],
@@ -43,17 +65,7 @@ def record_router(
         patient_id: str,
         credentials: HTTPAuthorizationCredentials | None = Security(bearer),
     ) -> RecordSummary:
-        subject = authenticate(credentials.credentials) if credentials else None
-        if subject is None:
-            audit(None, None, ReadOutcome.UNAUTHENTICATED)
-            raise HTTPException(401, "Se requiere autenticación", headers={"WWW-Authenticate": "Bearer"})
-        access = lookup(subject, patient_id)
-        if access is None or not allows(
-            subject, access.family_id, access.patient, Action.READ, access.grants, datetime.now(UTC)
-        ):
-            audit(subject, access.patient.id if access else None, ReadOutcome.DENIED)
-            raise HTTPException(404, "Expediente no encontrado")
-        audit(subject, access.patient.id, ReadOutcome.ALLOWED)
-        return RecordSummary(id=access.patient.id)
+        patient = require_record_read(patient_id, credentials, authenticate, lookup, audit)
+        return RecordSummary(id=patient.id)
 
     return router
