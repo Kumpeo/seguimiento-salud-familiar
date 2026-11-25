@@ -1,0 +1,54 @@
+name: Verificar esquema de encuentros
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Verificar migraciones y relaciones ficticias
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          python - <<'PY'
+          import os
+          import uuid
+          import psycopg
+          from apps.api.migrate_records import migrate
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO record_families VALUES ('fake-family')")
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', true)")
+              encounter = uuid.uuid4()
+              conn.execute("INSERT INTO encounters (id, patient_id, occurred_at) VALUES (%s, 'fake-record', now())", (encounter,))
+              count = conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0]
+              try:
+                  with conn.transaction():
+                      conn.execute("INSERT INTO encounters (id, patient_id, occurred_at) VALUES (%s, 'missing-record', now())", (uuid.uuid4(),))
+              except psycopg.errors.ForeignKeyViolation:
+                  pass
+              else:
+                  raise AssertionError("Se aceptó un expediente inexistente")
+          migrate(dsn)
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0] == count
+              assert conn.execute("SELECT patient_id FROM encounters WHERE id = %s", (encounter,)).fetchone() == ("fake-record",)
+          print("Migración, integridad referencial y reaplicación verificadas")
+          PY
