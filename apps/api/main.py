@@ -22,6 +22,7 @@ def create_pilot_app():
     """Configura el servicio sintético de expedientes con sus dependencias reales."""
     from functools import partial
 
+    from .documents import document_router
     from .encounters import encounter_router
     from .identity import TokenVerifier
     from .record_repository import audit_record_read, lookup_record
@@ -42,4 +43,5 @@ def create_pilot_app():
     pilot.add_api_route("/api/v1/health", health, response_model=Health)
     pilot.include_router(record_router(verifier, partial(lookup_record, dsn), partial(audit_record_read, dsn)))
     pilot.include_router(encounter_router(dsn, verifier, partial(lookup_record, dsn)))
+    pilot.include_router(document_router(dsn, verifier, partial(lookup_record, dsn)))
     return pilot
