@@ -44,5 +44,45 @@ jobs:
               section.get_by_label("Especialidad").select_option("")
               expect(section.get_by_role("listitem")).to_have_count(2)
               assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+              history = page.get_by_role("region", name="Consultar encuentros del piloto")
+              from urllib.parse import urlparse, parse_qs, urlencode
+
+              def login(route):
+                  query = parse_qs(urlparse(route.request.url).query)
+                  assert query["code_challenge_method"] == ["S256"]
+                  assert query["acr_values"] == ["2"]
+                  target = "http://127.0.0.1:5173/?" + urlencode({
+                      "code": "codigo-ficticio", "state": query["state"][0],
+                  })
+                  route.fulfill(status=302, headers={"location": target})
+
+              page.route("http://127.0.0.1:8080/**/auth?*", login)
+              page.route("http://127.0.0.1:8080/**/token", lambda route: route.fulfill(
+                  json={"access_token": "token-ficticio", "expires_in": 300},
+                  headers={"access-control-allow-origin": "http://127.0.0.1:5173"},
+              ))
+              history.get_by_role("button", name="Iniciar sesión en piloto").click()
+              expect(history.get_by_label("Identificador del expediente ficticio")).to_be_visible()
+              assert "code=" not in page.url
+
+              def encounters(route):
+                  assert route.request.headers["authorization"] == "Bearer token-ficticio"
+                  route.fulfill(json=[{
+                      "id": "encuentro-ficticio", "occurred_at": "2026-01-01T10:00:00Z",
+                      "specialty": "Consulta ficticia", "practitioner": None, "notes": None,
+                  }])
+
+              page.route("**/api/v1/expedientes/ejemplo/encuentros?*", encounters)
+              history.get_by_label("Identificador del expediente ficticio").fill("ejemplo")
+              history.get_by_role("button", name="Consultar encuentros").click()
+              expect(history.get_by_text("Consulta ficticia")).to_be_visible()
+              page.unroute("**/api/v1/expedientes/ejemplo/encuentros?*", encounters)
+              page.route("**/api/v1/expedientes/ejemplo/encuentros?*", lambda route: route.fulfill(status=404))
+              history.get_by_role("button", name="Consultar encuentros").click()
+              expect(history.get_by_role("status")).to_have_text("Expediente no disponible para esta sesión.")
+              expect(history.get_by_text("Consulta ficticia")).to_have_count(0)
+              history.get_by_role("button", name="Cerrar sesión local").click()
+              expect(history.get_by_label("Identificador del expediente ficticio")).to_have_count(0)
+              assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
               browser.close()
           PY
