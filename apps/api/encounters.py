@@ -1,15 +1,16 @@
 """Consulta auditada de encuentros del expediente."""
 
 from collections.abc import Callable
-from datetime import datetime
-from uuid import UUID
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 import psycopg
-from fastapi import APIRouter, Query, Security
+from fastapi import APIRouter, HTTPException, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from .encounter_repository import list_encounters
+from .access_policy import Action, allows
+from .encounter_repository import Encounter, insert_encounter, list_encounters
 from .records import ReadOutcome, RecordAccess, require_record_read
 from .resource_audit import insert_resource_audit
 
@@ -22,6 +23,15 @@ class EncounterSummary(BaseModel):
     specialty: str | None
     practitioner: str | None
     notes: str | None
+
+
+class EncounterCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    occurred_at: AwareDatetime
+    specialty: str | None = Field(default=None, max_length=200)
+    practitioner: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=10000)
 
 
 def encounter_router(
@@ -52,5 +62,35 @@ def encounter_router(
     ) -> list[EncounterSummary]:
         patient = require_record_read(patient_id, credentials, authenticate, lookup, audit)
         return [EncounterSummary.model_validate(row) for row in list_encounters(dsn, patient.id, limit=limit)]
+
+    @router.post("/api/v1/expedientes/{patient_id}/encuentros", response_model=EncounterSummary, status_code=201)
+    def create_encounter(
+        patient_id: str,
+        payload: EncounterCreate,
+        credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+    ) -> EncounterSummary:
+        subject = authenticate(credentials.credentials) if credentials else None
+        access = lookup(subject, patient_id) if subject is not None else None
+        if subject is None or access is None or not allows(
+            subject, access.family_id, access.patient, Action.WRITE, access.grants, datetime.now(UTC)
+        ):
+            outcome = ReadOutcome.UNAUTHENTICATED if subject is None else ReadOutcome.DENIED
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                insert_resource_audit(
+                    conn, subject=subject, patient_id=None, resource_type="encounter",
+                    resource_id=None, action="create", outcome=outcome,
+                )
+            if subject is None:
+                raise HTTPException(401, "Se requiere autenticación", headers={"WWW-Authenticate": "Bearer"})
+            raise HTTPException(404, "Expediente no encontrado")
+
+        encounter = Encounter(id=uuid4(), **payload.model_dump())
+        with psycopg.connect(dsn, connect_timeout=5) as conn:
+            insert_encounter(conn, access.patient.id, encounter)
+            insert_resource_audit(
+                conn, subject=subject, patient_id=access.patient.id, resource_type="encounter",
+                resource_id=encounter.id, action="create", outcome=ReadOutcome.ALLOWED,
+            )
+        return EncounterSummary.model_validate(encounter)
 
     return router
