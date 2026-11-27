@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from os import O_CREAT, O_EXCL, O_WRONLY, fdopen, open as open_fd
 from pathlib import Path
 from shutil import copyfileobj
 from typing import BinaryIO
@@ -39,10 +40,9 @@ class PrivateDocumentStorage:
             key = uuid4()
             path = self.directory / key.hex
             # La apertura exclusiva evita sobrescribir otro objeto.
-            with path.open("xb", opener=None) if False else path.open("xb") as target:
-                pass
+            descriptor = open_fd(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             try:
-                with path.open("wb") as target:
+                with fdopen(descriptor, "wb") as target:
                     copyfileobj(staged.stream, target, length=65536)
                 yield key, staged.size_bytes, staged.sha256
             except BaseException:
