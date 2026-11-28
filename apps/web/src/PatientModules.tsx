@@ -345,6 +345,35 @@ const observationFields = [
   { key: 'source_id', label: 'Fuente' },
 ]
 
+function SeriesChart({ rows, unit }: { rows: Row[]; unit: string }) {
+  const points = rows.flatMap(row => {
+    const value = Number(row.value)
+    const time = typeof row.measured_at === 'string' ? Date.parse(row.measured_at) : NaN
+    return (typeof row.value === 'string' || typeof row.value === 'number') &&
+      Number.isFinite(value) && Number.isFinite(time) ? [{ value, time }] : []
+  })
+  if (points.length < 2) return null
+  const min = Math.min(...points.map(point => point.value))
+  const max = Math.max(...points.map(point => point.value))
+  const start = Math.min(...points.map(point => point.time))
+  const end = Math.max(...points.map(point => point.time))
+  const x = (time: number) => start === end ? 160 : 15 + (time - start) / (end - start) * 290
+  const y = (value: number) => min === max ? 65 : 115 - (value - min) / (max - min) * 100
+
+  return <figure className="series-chart">
+    <svg viewBox="0 0 320 130" role="img" aria-label={'Serie cronológica en ' + unit}>
+      <title>Serie cronológica de valores registrados</title>
+      <path d="M 15 15 V 115 H 305" stroke="#becbc0" fill="none" />
+      <polyline points={points.map(point => x(point.time) + ',' + y(point.value)).join(' ')}
+        fill="none" stroke="currentColor" strokeWidth="2" />
+      {points.map((point, index) => <circle key={index} cx={x(point.time)} cy={y(point.value)} r="3" fill="currentColor">
+        <title>{point.value} {unit}</title>
+      </circle>)}
+    </svg>
+    <figcaption>{min}–{max} {unit} · valores registrados, escala de la serie</figcaption>
+  </figure>
+}
+
 function Dashboard({ props }: { props: Props }) {
   const [type, setType] = useState('')
   const [unit, setUnit] = useState('')
@@ -389,6 +418,7 @@ function Dashboard({ props }: { props: Props }) {
       <div><dt>Máximo</dt><dd>{display(result.max)}</dd></div>
       <div><dt>Promedio</dt><dd>{display(result.average)}</dd></div>
     </dl>}
+    <SeriesChart rows={rows} unit={unit} />
     <RecordList rows={rows} fields={observationFields} />
   </section>
 }
