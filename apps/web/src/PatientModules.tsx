@@ -191,7 +191,7 @@ function ResourcePanel({ definition, props, list = true }: {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRequest(props)
-  const url = recordUrl(props, definition.route, definition.root)
+  const url = recordUrl(props, definition.route, definition.root ?? 'patients')
 
   async function load() {
     setRows([])
@@ -246,8 +246,11 @@ function ResourcePanel({ definition, props, list = true }: {
       <button type="submit" disabled={busy}>Guardar registro</button>
     </form>
     <p role="status">{status}</p>
-    <RecordList rows={rows} fields={definition.fields} action={definition.route === 'exam-links'
-      ? row => <button type="button" disabled={busy} onClick={() => unlink(row)}>Revocar vínculo</button> : undefined} />
+    <RecordList rows={rows} fields={definition.route === 'exam-links'
+      ? [...definition.fields, { key: 'revoked_at', label: 'Fecha de revocación' }]
+      : definition.fields} action={definition.route === 'exam-links'
+      ? row => row.revoked_at ? <p>Vínculo revocado</p> :
+        <button type="button" disabled={busy} onClick={() => unlink(row)}>Revocar vínculo</button> : undefined} />
   </section>
 }
 
@@ -466,17 +469,17 @@ function Reports({ props }: { props: Props }) {
     <p>Recopilación de datos registrados por el usuario. No sustituye la historia clínica institucional.</p>
     <form onSubmit={event => generate(event, (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'preview')}>
       <label htmlFor="report-kind">Tipo de informe</label>
-      <select id="report-kind" value={kind} disabled={busy} onChange={event => setKind(event.target.value)}>
+      <select id="report-kind" value={kind} disabled={busy} onChange={event => { setKind(event.target.value); setPreview('') }}>
         <option value="resumen">Resumen ejecutivo</option><option value="especialidad">Por especialidad</option>
         <option value="completo">Completo</option>
       </select>
       {kind === 'especialidad' && <>
         <label htmlFor="report-specialty">Especialidad</label>
-        <input id="report-specialty" value={specialty} required disabled={busy} onChange={event => setSpecialty(event.target.value)} />
+        <input id="report-specialty" value={specialty} required disabled={busy} onChange={event => { setSpecialty(event.target.value); setPreview('') }} />
         <label htmlFor="report-series">Tipos de mediciones a incluir (separados por coma)</label>
-        <input id="report-series" value={observationTypes} disabled={busy} onChange={event => setObservationTypes(event.target.value)} />
+        <input id="report-series" value={observationTypes} disabled={busy} onChange={event => { setObservationTypes(event.target.value); setPreview('') }} />
         <label htmlFor="report-documents">IDs de documentos a incluir (separados por coma)</label>
-        <input id="report-documents" value={documentIds} disabled={busy} onChange={event => setDocumentIds(event.target.value)} />
+        <input id="report-documents" value={documentIds} disabled={busy} onChange={event => { setDocumentIds(event.target.value); setPreview('') }} />
       </>}
       <button type="submit" disabled={busy}>Generar y descargar PDF</button>
       <button type="submit" value="preview" disabled={busy}>Generar vista previa</button>
