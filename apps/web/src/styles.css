@@ -41,3 +41,5 @@ dd { margin: .2rem 0; overflow-wrap: anywhere; }
 .metrics { background: #eef4ef; padding: .85rem; border-radius: .25rem; }
 .series-chart { margin: .75rem 0; }
 .series-chart svg { width: 100%; height: auto; color: #175747; }
+
+.report-preview { width: 100%; min-height: 24rem; border: 1px solid #becbc0; display: block; margin-bottom: .75rem; }
