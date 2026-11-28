@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { beginLogin, finishLogin, hasIdentity } from './pilotIdentity'
+import { moduleLabels, PatientModules } from './PatientModules'
+import type { Module } from './PatientModules'
 import type { Session } from './pilotIdentity'
 
 type Encounter = {
@@ -26,6 +28,8 @@ const dates = new Intl.DateTimeFormat('es-CL', {
 export function EncounterHistory() {
   const [session, setSession] = useState<Session | null>(null)
   const [patient, setPatient] = useState('')
+  const [activePatient, setActivePatient] = useState('')
+  const [module, setModule] = useState<Module>('encuentros')
   const [rows, setRows] = useState<Encounter[]>([])
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
@@ -48,6 +52,7 @@ export function EncounterHistory() {
       setSession(null)
       setRows([])
       setPatient('')
+      setActivePatient('')
       setStatus('Sesión vencida. Vuelve a ingresar.')
     }, Math.max(0, session.expiresAt - Date.now()))
     return () => window.clearTimeout(timer)
@@ -57,6 +62,7 @@ export function EncounterHistory() {
     event.preventDefault()
     if (!session || busy) return
     setRows([])
+    setActivePatient('')
     setBusy(true)
     setStatus('Consultando expediente…')
     try {
@@ -80,6 +86,8 @@ export function EncounterHistory() {
       if (!Array.isArray(body) || !body.every(isEncounter)) throw new Error('Respuesta no válida')
       if (Date.now() >= session.expiresAt) return
       setRows(body)
+      setActivePatient(patient.trim())
+      setModule('encuentros')
       setStatus(body.length ? body.length + ' encuentros registrados' : 'No hay encuentros registrados.')
     } catch {
       setStatus('No se pudo consultar el expediente.')
@@ -92,10 +100,12 @@ export function EncounterHistory() {
     setSession(null)
     setRows([])
     setPatient('')
+    setActivePatient('')
     setStatus('Sesión local cerrada.')
   }
 
   return (
+    <>
     <section aria-labelledby="history-title">
       <h2 id="history-title">Consultar encuentros del piloto</h2>
       <p>Acceso para expedientes ficticios mediante la cuenta de pruebas.</p>
@@ -108,13 +118,13 @@ export function EncounterHistory() {
       {session && (
         <form onSubmit={readHistory}>
           <label htmlFor="patient-id">Identificador del expediente ficticio</label>
-          <input id="patient-id" required maxLength={128} disabled={busy} value={patient} onChange={event => { setPatient(event.target.value); setRows([]); setStatus('') }} />
+          <input id="patient-id" required maxLength={128} disabled={busy} value={patient} onChange={event => { setPatient(event.target.value); setActivePatient(''); setRows([]); setStatus('') }} />
           <button type="submit" disabled={busy || !patient.trim()}>Consultar encuentros</button>
           <button type="button" disabled={busy} onClick={clearSession}>Cerrar sesión local</button>
         </form>
       )}
       <p role="status">{status}</p>
-      {session && rows.length > 0 && (
+      {session && module === 'encuentros' && rows.length > 0 && (
         <ol className="encounter-list">
           {rows.map(row => (
             <li key={row.id}>
@@ -127,5 +137,21 @@ export function EncounterHistory() {
         </ol>
       )}
     </section>
+    {session && activePatient && (
+      <section aria-labelledby="modules-title" className="patient-workspace">
+        <h2 id="modules-title">Expediente autorizado</h2>
+        <p className="active-patient"><strong>Paciente activo:</strong> {activePatient}</p>
+        <nav aria-label="Módulos del expediente" className="module-nav">
+          {(Object.keys(moduleLabels) as Module[]).map(key => (
+            <button type="button" key={key} aria-pressed={module === key} onClick={() => setModule(key)}>
+              {moduleLabels[key]}
+            </button>
+          ))}
+        </nav>
+        <PatientModules key={activePatient + ':' + module} module={module}
+          patient={activePatient} token={session.token} onUnauthorized={clearSession} />
+      </section>
+    )}
+    </>
   )
 }
