@@ -1,0 +1,120 @@
+from hashlib import sha256
+from subprocess import CompletedProcess, TimeoutExpired
+from unittest.mock import MagicMock, Mock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from apps.api import document_validation, documents
+from apps.api.access_policy import Patient
+from apps.api.document_storage import PrivateDocumentStorage
+from apps.api.document_validation import DocumentValidationUnavailable, validate_document
+from apps.api.documents import document_router
+from apps.api.records import RecordAccess
+
+BODY = b"documento ficticio para ensayo"
+BASE = "/api/v1/expedientes/ficticio/documentos"
+HEADERS = {
+    "Authorization": "Bearer titular",
+    "Content-Type": "application/pdf",
+    "X-Document-Source": "manual",
+}
+
+
+@pytest.fixture
+def services(monkeypatch, tmp_path):
+    connection = MagicMock()
+    monkeypatch.setattr(documents.psycopg, "connect", Mock(return_value=connection))
+    insert = Mock()
+    audit = Mock()
+    find = Mock()
+    validate = Mock(return_value=True)
+    monkeypatch.setattr(documents, "insert_document", insert)
+    monkeypatch.setattr(documents, "insert_resource_audit", audit)
+    monkeypatch.setattr(documents, "get_original", find)
+    patient = Patient("ficticio", "familia", False, "titular")
+    app = FastAPI()
+    app.include_router(document_router(
+        "ficticio", lambda value: value, lambda *_: RecordAccess("familia", patient),
+        storage=PrivateDocumentStorage(tmp_path, max_bytes=100), validator=validate,
+    ))
+    return TestClient(app, raise_server_exceptions=False), insert, audit, find, validate
+
+
+def test_original_roundtrip(services, tmp_path):
+    client, insert, audit, find, validate = services
+    response = client.post(BASE, headers=HEADERS, content=BODY)
+    assert response.status_code == 201
+    metadata = response.json()
+    assert metadata["sha256"] == sha256(BODY).hexdigest()
+    assert metadata["size_bytes"] == len(BODY)
+    assert "storage_key" not in metadata
+    key = insert.call_args.args[2]
+    assert audit.call_args.args[0] is insert.call_args.args[0]
+    assert validate.call_count == 1
+    find.return_value = (key, "application/pdf", len(BODY), sha256(BODY).hexdigest())
+    url = BASE + "/" + metadata["id"] + "/descarga"
+    downloaded = client.get(url, headers=HEADERS)
+    assert downloaded.status_code == 200
+    assert downloaded.content == BODY
+    assert downloaded.headers["cache-control"] == "no-store"
+    assert downloaded.headers["content-disposition"].startswith("attachment;")
+    assert audit.call_args.kwargs["resource_id"] == insert.call_args.args[3].id
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+@pytest.mark.parametrize(("token", "status"), [("otro", 404), (None, 401)])
+def test_transfer_without_permission(services, token, status):
+    client, insert, audit, find, validate = services
+    headers = dict(HEADERS)
+    if token is None:
+        headers.pop("Authorization")
+    else:
+        headers["Authorization"] = f"Bearer {token}"
+    assert client.post(BASE, headers=headers, content=BODY).status_code == status
+    url = BASE + "/12345678-1234-1234-1234-123456789abc/descarga"
+    assert client.get(url, headers=headers).status_code == status
+    insert.assert_not_called()
+    find.assert_not_called()
+    validate.assert_not_called()
+    assert audit.call_count == 2
+
+
+def test_upload_rejected_or_unavailable(services, tmp_path):
+    client, insert, _, _, validate = services
+    assert client.post(BASE, headers=HEADERS, content=b"a" * 101).status_code == 413
+    validate.return_value = False
+    assert client.post(BASE, headers=HEADERS, content=BODY).status_code == 400
+    validate.side_effect = DocumentValidationUnavailable("indisponible")
+    assert client.post(BASE, headers=HEADERS, content=BODY).status_code == 503
+    insert.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+def test_failed_audit_removes_original(services, tmp_path):
+    client, _, audit, _, _ = services
+    audit.side_effect = RuntimeError("fallo ficticio")
+    assert client.post(BASE, headers=HEADERS, content=BODY).status_code == 500
+    assert not list(tmp_path.iterdir())
+
+
+def test_scanner_unavailable_fails_closed(monkeypatch):
+    from io import BytesIO
+
+    scanner = Mock(side_effect=TimeoutExpired("clamscan", 60))
+    monkeypatch.setattr(document_validation, "run", scanner)
+    with pytest.raises(DocumentValidationUnavailable):
+        validate_document(BytesIO(BODY), "application/pdf")
+
+
+def test_validation_requires_matching_mime_and_clean_scan(monkeypatch):
+    from io import BytesIO
+
+    fake = Mock(side_effect=[
+        CompletedProcess([], 0, stdout=b"application/pdf\n"),
+        CompletedProcess([], 0, stdout=b""),
+    ])
+    monkeypatch.setattr(document_validation, "run", fake)
+    assert validate_document(BytesIO(BODY), "application/pdf")
+    assert fake.call_count == 2
