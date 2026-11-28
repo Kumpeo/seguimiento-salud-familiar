@@ -22,6 +22,8 @@ def create_pilot_app():
     """Configura el servicio sintético de expedientes con sus dependencias reales."""
     from functools import partial
 
+    from .clinical import clinical_router
+    from .medical_shares import medical_share_router
     from .documents import document_router
     from .encounters import encounter_router
     from .identity import TokenVerifier
@@ -44,4 +46,7 @@ def create_pilot_app():
     pilot.include_router(record_router(verifier, partial(lookup_record, dsn), partial(audit_record_read, dsn)))
     pilot.include_router(encounter_router(dsn, verifier, partial(lookup_record, dsn)))
     pilot.include_router(document_router(dsn, verifier, partial(lookup_record, dsn)))
+    pilot.include_router(clinical_router(dsn, verifier, partial(lookup_record, dsn)))
+    if environ.get("SALUD_SYNTHETIC_MEDICAL_SHARES") == "1":
+        pilot.include_router(medical_share_router(dsn, verifier, partial(lookup_record, dsn), verifier.verified_recipient))
     return pilot
