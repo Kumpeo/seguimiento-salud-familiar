@@ -54,3 +54,18 @@ def list_documents(dsn: str, patient_id: str, *, limit: int = 50) -> list[Docume
             """,
             (patient_id, limit),
         ).fetchall()
+
+
+def get_original(
+    dsn: str, patient_id: str, document_id: UUID
+) -> tuple[str, str, int, str] | None:
+    """Obtiene datos para servir un original de un expediente ya autorizado."""
+    with psycopg.connect(dsn, connect_timeout=5) as conn:
+        return conn.execute(
+            """
+            SELECT storage_key, mime, size_bytes, sha256
+            FROM documents
+            WHERE patient_id = %s AND id = %s
+            """,
+            (patient_id, document_id),
+        ).fetchone()
