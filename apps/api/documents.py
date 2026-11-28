@@ -65,7 +65,6 @@ def document_router(
         patient = require_record_read(patient_id, credentials, authenticate, lookup, audit)
         return [DocumentSummary.model_validate(row) for row in list_documents(dsn, patient.id, limit=limit)]
 
-
     def authorize(
         patient_id: str,
         credentials: HTTPAuthorizationCredentials | None,
@@ -88,12 +87,17 @@ def document_router(
             raise HTTPException(404, "Expediente o documento no disponible")
         return subject, access.patient.id
 
-    def persist_original(subject: str, patient_id: str, content: bytes, mime: str, source: str, day: date | None):
+    def persist_original(
+        credentials: HTTPAuthorizationCredentials | None, patient_id: str, content: bytes,
+        mime: str, source: str, day: date | None,
+    ):
         if storage is None:
             raise HTTPException(503, "Almacenamiento documental no configurado")
         try:
             with storage.put_validated(BytesIO(content), lambda stream: validator(stream, mime)) as staged:
                 key, size, digest = staged
+                # La recepción y el análisis pueden tardar; no reutilizar un permiso revocado entre tanto.
+                subject, patient_id = authorize(patient_id, credentials, Action.WRITE, "create")
                 document = DocumentMetadata(uuid4(), digest, mime, size, source, day)
                 with psycopg.connect(dsn, connect_timeout=5) as conn:
                     insert_document(conn, patient_id, key.hex, document)
@@ -117,7 +121,7 @@ def document_router(
         x_document_source: str = Header(min_length=1, max_length=200),
         x_document_date: date | None = Header(default=None),
     ) -> DocumentSummary:
-        subject, authorized_id = await run_in_threadpool(authorize, patient_id, credentials, Action.WRITE, "create")
+        _, authorized_id = await run_in_threadpool(authorize, patient_id, credentials, Action.WRITE, "create")
         if storage is None:
             raise HTTPException(503, "Almacenamiento documental no configurado")
         mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -129,7 +133,7 @@ def document_router(
                 raise HTTPException(413, "Archivo excede límite")
             content.extend(chunk)
         return await run_in_threadpool(
-            persist_original, subject, authorized_id, bytes(content), mime,
+            persist_original, credentials, authorized_id, bytes(content), mime,
             x_document_source.strip(), x_document_date,
         )
 
