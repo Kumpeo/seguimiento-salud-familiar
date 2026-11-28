@@ -21,7 +21,9 @@ def health() -> Health:
 def create_pilot_app():
     """Configura el servicio sintético de expedientes con sus dependencias reales."""
     from functools import partial
+    from pathlib import Path
 
+    from .document_storage import PrivateDocumentStorage
     from .documents import document_router
     from .encounters import encounter_router
     from .identity import TokenVerifier
@@ -43,5 +45,9 @@ def create_pilot_app():
     pilot.add_api_route("/api/v1/health", health, response_model=Health)
     pilot.include_router(record_router(verifier, partial(lookup_record, dsn), partial(audit_record_read, dsn)))
     pilot.include_router(encounter_router(dsn, verifier, partial(lookup_record, dsn)))
-    pilot.include_router(document_router(dsn, verifier, partial(lookup_record, dsn)))
+    document_dir = environ.get("SALUD_DOCUMENT_STORAGE_DIR", "").strip()
+    storage = PrivateDocumentStorage(
+        Path(document_dir), max_bytes=int(environ.get("SALUD_DOCUMENT_MAX_BYTES", "10485760"))
+    ) if document_dir else None
+    pilot.include_router(document_router(dsn, verifier, partial(lookup_record, dsn), storage=storage))
     return pilot
