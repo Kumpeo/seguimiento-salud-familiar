@@ -23,7 +23,11 @@ def validate_document(stream: BinaryIO, declared_mime: str) -> bool:
         if detected != declared_mime:
             return False
         scan = run(
-            ["clamscan", "--no-summary", "-"],
+            [
+                "clamscan", "--no-summary", "--official-db-only=yes",
+                "--fail-if-cvd-older-than=7", "--alert-exceeds-max=yes", "--alert-encrypted=yes",
+                "--max-scantime=45000", "-",
+            ],
             input=content, capture_output=True, timeout=60, check=False,
         )
         if scan.returncode == 1:
