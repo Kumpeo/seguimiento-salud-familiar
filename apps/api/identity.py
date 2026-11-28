@@ -1,5 +1,6 @@
 """Validación de tokens de acceso del piloto Keycloak."""
 
+from typing import Any
 from urllib.parse import urlsplit
 
 import jwt
@@ -26,7 +27,7 @@ class TokenVerifier:
             self.issuer + "/protocol/openid-connect/certs", timeout=5
         )
 
-    def __call__(self, token: str) -> str | None:
+    def _verified_claims(self, token: str) -> dict[str, Any] | None:
         try:
             signing_key = self.keys.get_signing_key_from_jwt(token)
             claims = jwt.decode(
@@ -45,7 +46,23 @@ class TokenVerifier:
             claims.get("typ") != "Bearer"
             or claims.get("azp") != WEB_CLIENT
             or claims.get("acr") != self.mfa_acr
+            or not isinstance(claims["sub"], str)
             or not claims["sub"]
         ):
             return None
-        return claims["sub"]
+        return claims
+
+    def __call__(self, token: str) -> str | None:
+        claims = self._verified_claims(token)
+        return claims["sub"] if claims is not None else None
+
+    def verified_recipient(self, token: str) -> tuple[str, str] | None:
+        """La invitación exige el correo verificado del mismo token autenticado."""
+        claims = self._verified_claims(token)
+        if claims is None or claims.get("email_verified") is not True:
+            return None
+        email = claims.get("email")
+        if not isinstance(email, str) or not email.strip():
+            return None
+        return claims["sub"], email
+
