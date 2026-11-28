@@ -2,27 +2,41 @@
 
 Trazabilidad: US-012, RNF-05, SG-07, SG-10 y CP-14.
 
-El módulo `apps/api/synthetic_backup.py` recibe un volcado lógico PostgreSQL
-y documentos en memoria. Genera un paquete cifrado y autenticado con una clave
-Fernet entregada externamente y permite comprobar el SHA-256 de cada elemento
-antes de devolverlo para restaurar. El formato interno lleva versión 1.
-No debe persistirse ni registrarse la clave en código, GitHub o logs.
+El módulo `apps/api/synthetic_backup.py` cifra un volcado lógico PostgreSQL
+y documentos con una clave Fernet externa. Verifica los SHA-256 y usa un
+formato interno con versión 1. Nunca registrar ni almacenar la clave en Git.
 
-El ensayo CI `synthetic-backup.yml` genera datos ficticios y una clave efímera,
-realiza un volcado PostgreSQL real, escribe una copia cifrada en directorio
-temporal, la verifica y restaura a una base nueva en el servicio aislado de
-pruebas. Comprueba expedientes, migraciones y el hash y tamaño del documento
-recuperado contra los metadatos restaurados. No publica artefactos ni claves.
+`snapshot_backup.capture_snapshot` exporta una instantánea de PostgreSQL
+(REPEATABLE READ, READ ONLY), obtiene el manifest de documentos de esa misma
+instantánea y entrega el identificador al encargado del volcado. El volcado
+debe usar `pg_dump --snapshot`. El almacén contiene originales inmutables
+con claves UUID. Se leen exclusivamente los originales que figuran en el
+manifest, verificando su hash, longitud y el límite combinado. El proceso
+falla si un original falta o no coincide. Pausar eliminación y modificación
+de archivos durante la captura; incorporar esta condición al procedimiento
+operativo antes de habilitarlo.
+
+Tras autenticar y descifrar el paquete, restaurar el volcado en una base nueva,
+sin acceso a entornos operativos. `snapshot_backup.restore_documents` valida
+las claves, el conjunto completo, el hash y la longitud contra los metadatos
+de esa base antes de crear un directorio de originales nuevo. Si falla una
+escritura elimina los archivos recién creados; un destino existente no se
+sobrescribe. Si el ensayo falla, descartar la base aislada según el
+procedimiento autorizado y repetir desde un destino nuevo.
+
+El ensayo CI usa PostgreSQL 17, dos archivos ficticios y una clave efímera.
+Registra un alta adicional mientras se captura la instantánea y verifica que
+no figure en la restauración. Comprueba expedientes, migraciones, hash del
+original recuperado y rechazo ante originales inconsistentes y ante un
+destino existente. No publica artefactos ni claves.
 
 ## Alcance y pendientes
 
 - El tamaño combinado máximo es 16 MiB. Diseñar un formato de streaming
   para volúmenes mayores antes de operar.
-- El módulo opera con bytes en memoria y no realiza escrituras de restauración
-  por cuenta propia. El entorno receptor debe estar vacío y autorizado.
-- Pendiente captura consistente de base y almacenamiento privado, gestión
-  segura de las claves y rotación, planificación de copias versionadas,
-  retención, segundo destino cifrado y ensayo de recuperación del despliegue.
-- La integración de almacenamiento y el procedimiento definitivo de restauración
-  deben verificarse junto a los módulos de documentos y el hosting elegido.
-  La Puerta B permanece abierta hasta verificar el conjunto de controles.
+- Pendiente orquestación operativa de copias versionadas, segundo destino
+  cifrado, retención, gestión de claves y rotación segura.
+- El ensayo integrado local se prepara en [piloto-local-integrado.md](piloto-local-integrado.md).
+- Probar restauración de todas las funciones finales en el alojamiento elegido.
+  La Puerta B permanece abierta hasta verificar el conjunto de controles y
+  obtener la aprobación de uso de datos reales.
