@@ -4,16 +4,21 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
+from os import environ
 from pathlib import Path
-from subprocess import CompletedProcess, run
+from subprocess import CompletedProcess, check_output, run
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from psycopg import sql
 from reportlab.pdfgen import canvas
 
 from apps.api.main import create_pilot_app
+from apps.api.snapshot_backup import capture_snapshot, restore_documents
+from apps.api.synthetic_backup import decrypt_backup, encrypt_backup
 
 
 def checked(response, status):
@@ -29,8 +34,6 @@ def fixture_scanner(args, **kwargs):
 
 
 def check_clinical(dsn, first, second):
-    from os import environ
-
     a = {"Authorization": f"Bearer {first[1]}"}
     b = {"Authorization": f"Bearer {second[1]}"}
     patient = "0-sin-permiso"
@@ -132,4 +135,35 @@ def check_clinical(dsn, first, second):
                 "SELECT storage_key FROM documents WHERE id = %s", (document["id"],),
             ).fetchone()[0]
             assert (Path(directory) / storage_key).read_bytes() == original
+        check_restoration(dsn, Path(directory))
     print("Flujos de encuentros, documentos, exámenes independientes, medicamentos, mediciones, PDFs y revocación verificados.")
+
+def check_restoration(dsn, directory):
+    container = environ["SALUD_CI_CONTAINER"]
+    def dump(snapshot):
+        return check_output([
+            "docker", "exec", container, "pg_dump", "-U", "salud_ci",
+            "-Fc", "--snapshot", snapshot, "salud_ci",
+        ])
+
+    snapshot = capture_snapshot(dsn, directory, dump)
+    key = Fernet.generate_key()
+    restored = decrypt_backup(encrypt_backup(snapshot, key), key)
+    run(["docker", "exec", container, "createdb", "-U", "salud_ci", "salud_integrated_restore"], check=True)
+    run([
+        "docker", "exec", "-i", container, "pg_restore", "-U", "salud_ci",
+        "-d", "salud_integrated_restore", "--exit-on-error", "--single-transaction",
+    ], input=restored.database_dump, check=True)
+    with psycopg.connect(dsn) as source, psycopg.connect(dsn, dbname="salud_integrated_restore") as target:
+        for table in (
+            "records", "encounters", "documents", "exam_orders", "exam_results", "order_result_links",
+            "medication_orders", "medication_acquisitions", "medication_uses", "observations",
+            "resource_audit", "medical_shares", "medical_share_audit",
+        ):
+            query = sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
+            assert source.execute(query).fetchone() == target.execute(query).fetchone()
+        assert target.execute("SELECT state FROM medication_uses").fetchone() == ("no_consumido",)
+        assert target.execute("SELECT revoked_at IS NOT NULL FROM medical_shares").fetchone() == (True,)
+        restore_documents(target, restored, directory / "restored")
+        assert len(restored.documents) == 1
+    print("Respaldo y restauración de datos clínicos integrados y originales verificados.")
