@@ -35,11 +35,14 @@ def services(monkeypatch, tmp_path):
     monkeypatch.setattr(documents, "get_original", find)
     patient = Patient("ficticio", "familia", False, "titular")
     app = FastAPI()
+    authenticate = Mock(side_effect=lambda value: value)
     app.include_router(document_router(
-        "ficticio", lambda value: value, lambda *_: RecordAccess("familia", patient),
+        "ficticio", authenticate, lambda *_: RecordAccess("familia", patient),
         storage=PrivateDocumentStorage(tmp_path, max_bytes=100), validator=validate,
     ))
-    return TestClient(app, raise_server_exceptions=False), insert, audit, find, validate
+    client = TestClient(app, raise_server_exceptions=False)
+    client.test_authenticate = authenticate
+    return client, insert, audit, find, validate
 
 
 def test_original_roundtrip(services, tmp_path):
@@ -118,3 +121,23 @@ def test_validation_requires_matching_mime_and_clean_scan(monkeypatch):
     monkeypatch.setattr(document_validation, "run", fake)
     assert validate_document(BytesIO(BODY), "application/pdf")
     assert fake.call_count == 2
+
+
+def test_credential_revoked_during_scan(services, tmp_path):
+    client, insert, _, _, _ = services
+    client.test_authenticate.side_effect = ["titular", None]
+    assert client.post(BASE, headers=HEADERS, content=BODY).status_code == 401
+    insert.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+def test_original_integrity_failure_never_returns_bytes(services):
+    client, insert, _, find, _ = services
+    response = client.post(BASE, headers=HEADERS, content=BODY)
+    assert response.status_code == 201
+    key = insert.call_args.args[2]
+    find.return_value = (key, "application/pdf", len(BODY), "0" * 64)
+    url = BASE + "/" + response.json()["id"] + "/descarga"
+    downloaded = client.get(url, headers=HEADERS)
+    assert downloaded.status_code == 503
+    assert BODY not in downloaded.content
