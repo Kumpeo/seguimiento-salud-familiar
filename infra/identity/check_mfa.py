@@ -21,6 +21,8 @@ from playwright.sync_api import expect, sync_playwright
 from apps.api.access_policy import Action, Grant, Patient, allows
 from apps.api.main import create_pilot_app
 from apps.api.migrate_records import migrate
+from infra.identity.check_clinical import check_clinical
+from infra.identity.check_web import check_web
 
 ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 CALLBACK = "http://127.0.0.1:5173/"
@@ -45,7 +47,7 @@ def start(page, name, password, acr="1"):
         "client_id": "salud-familiar-web",
         "redirect_uri": CALLBACK,
         "response_type": "code",
-        "scope": "openid profile",
+        "scope": "openid profile email",
         "acr_values": acr,
         "state": state,
         "code_challenge": challenge.decode(),
@@ -104,7 +106,7 @@ def check_user(browser, name):
         expect(challenge).to_be_visible()
         while int(time.time()) // 30 <= step:
             time.sleep(1)
-        code, _ = totp(secret)
+        code, step = totp(secret)
         challenge.fill(code)
         page.locator("#kc-login").click()
         code = check_callback(page, state)
@@ -114,7 +116,7 @@ def check_user(browser, name):
         subject = identity.get("sub")
         assert isinstance(subject, str) and subject
     print(f"{name}: inscripción y segundo factor verificados")
-    return subject, token, enrollment_token
+    return subject, token, enrollment_token, final, secret, step
 
 
 def exchange_token(code, verifier):
@@ -224,6 +226,8 @@ def check_api_permissions(first, second):
             "SELECT actor_subject, record_id, outcome FROM record_read_audit_unavailable"
         ).fetchall()
     assert Counter(actual_audit) == expected_audit
+    with psycopg.connect(dsn) as conn:
+        conn.execute("ALTER TABLE record_read_audit_unavailable RENAME TO record_read_audit")
     print("Auditoría de lectura y bloqueo ante indisponibilidad verificados")
     print("Lectura por API con identidad OIDC y permisos en PostgreSQL verificada")
 
@@ -248,7 +252,11 @@ with ThreadingHTTPServer(("127.0.0.1", 5173), CallbackHandler) as server:
             browser = playwright.chromium.launch()
             first = check_user(browser, "adulto-a")
             second = check_user(browser, "adulto-b")
-            check_api_permissions(first, second)
+            check_api_permissions(first[:3], second[:3])
+            check_clinical(os.environ["SALUD_RECORDS_DSN"], first[:3], second[:3])
             browser.close()
     finally:
         server.shutdown()
+
+# El puerto del callback debe estar libre antes de iniciar Vite.
+check_web("adulto-a", first[3], first[4], first[5], totp)
