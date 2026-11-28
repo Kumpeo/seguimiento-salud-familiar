@@ -1,0 +1,79 @@
+name: Verificar respaldo cifrado sintético
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Restauración aislada de datos y documentos ficticios
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+          SALUD_CI_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          import subprocess
+          import tempfile
+          import uuid
+          from pathlib import Path
+
+          import psycopg
+          from cryptography.fernet import Fernet
+
+          from apps.api.migrate_records import migrate
+          from apps.api.synthetic_backup import BackupContents, encrypt_backup, decrypt_backup
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          sample = b"documento ficticio de ensayo de restauracion"
+          digest = hashlib.sha256(sample).hexdigest()
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO record_families VALUES ('fake-family')")
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', true)")
+              conn.execute(
+                  "INSERT INTO documents (id, patient_id, storage_key, sha256, mime, size_bytes, source) "
+                  "VALUES (%s, 'fake-record', 'fake-document', %s, 'application/pdf', %s, 'ficticio')",
+                  (uuid.uuid4(), digest, len(sample)),
+              )
+              schema_count = conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0]
+
+          container = os.environ["SALUD_CI_CONTAINER"]
+          dump = subprocess.check_output(["docker", "exec", container, "pg_dump", "-U", "salud_ci", "-Fc", "salud_ci"])
+          key = Fernet.generate_key()
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              encrypted = root / "backup-v1.encrypted"
+              encrypted.write_bytes(encrypt_backup(BackupContents(dump, {"fake-document": sample}), key))
+              restored = decrypt_backup(encrypted.read_bytes(), key)
+              subprocess.run(["docker", "exec", container, "createdb", "-U", "salud_ci", "salud_restore"], check=True)
+              subprocess.run(
+                  ["docker", "exec", "-i", container, "pg_restore", "-U", "salud_ci", "-d", "salud_restore", "--exit-on-error"],
+                  input=restored.database_dump, check=True,
+              )
+              destination = root / "restored-fake-document"
+              destination.write_bytes(restored.documents["fake-document"])
+              with psycopg.connect(dsn, dbname="salud_restore") as conn:
+                  assert conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone() == (schema_count,)
+                  assert conn.execute("SELECT id FROM records").fetchone() == ("fake-record",)
+                  row = conn.execute("SELECT storage_key, sha256, size_bytes FROM documents").fetchone()
+                  assert row == ("fake-document", hashlib.sha256(destination.read_bytes()).hexdigest(), destination.stat().st_size)
+          print("CP-14: restauración PostgreSQL y hash de original sintético verificados")
+          PY
