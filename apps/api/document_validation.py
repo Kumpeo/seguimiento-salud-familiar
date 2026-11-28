@@ -1,6 +1,6 @@
 """Valida archivos en cuarentena; cualquier fallo impide publicarlos."""
 
-from subprocess import run
+from subprocess import SubprocessError, run
 from typing import BinaryIO
 
 ALLOWED_MIME = frozenset({"application/pdf", "image/png", "image/jpeg"})
@@ -31,5 +31,5 @@ def validate_document(stream: BinaryIO, declared_mime: str) -> bool:
         if scan.returncode != 0:
             raise DocumentValidationUnavailable("Antivirus no disponible")
         return True
-    except (OSError, UnicodeError, RuntimeError) as exc:
+    except (OSError, UnicodeError, SubprocessError, RuntimeError) as exc:
         raise DocumentValidationUnavailable("Validación documental no disponible") from exc
