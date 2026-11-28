@@ -134,10 +134,17 @@ def report_sections(conn: psycopg.Connection, patient_id: str, request: ReportRe
             "SELECT drug, dose, frequency, start_date, end_date, source FROM medication_orders "
             "WHERE patient_id = %s ORDER BY start_date NULLS LAST, id LIMIT %s",
         )
+        if request.kind == "completo":
+            collect(
+                "Adquisiciones declaradas (no prueban consumo)",
+                "SELECT o.drug, a.acquired_at, a.status FROM medication_acquisitions a "
+                "LEFT JOIN medication_orders o ON o.patient_id = a.patient_id AND o.id = a.medication_order_id "
+                "WHERE a.patient_id = %s ORDER BY a.acquired_at NULLS LAST, a.id LIMIT %s",
+            )
         collect(
             "Uso declarado de medicamentos",
             "SELECT o.drug, u.period_start, u.period_end, u.state FROM medication_uses u "
-            "JOIN medication_orders o ON o.patient_id = u.patient_id AND o.id = u.medication_order_id "
+            "LEFT JOIN medication_orders o ON o.patient_id = u.patient_id AND o.id = u.medication_order_id "
             "WHERE u.patient_id = %s ORDER BY u.period_start NULLS LAST, u.id LIMIT %s",
         )
     sections.append(("Completitud", [
