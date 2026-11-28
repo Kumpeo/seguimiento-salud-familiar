@@ -23,12 +23,16 @@ def create_pilot_app():
     from functools import partial
     from pathlib import Path
 
+    from .clinical import clinical_router
     from .document_storage import PrivateDocumentStorage
     from .documents import document_router
     from .encounters import encounter_router
     from .identity import TokenVerifier
+    from .medical_shares import medical_share_router
+    from .observations import observation_router
     from .record_repository import audit_record_read, lookup_record
     from .records import record_router
+    from .reports import report_router
 
     settings = {
         name: environ.get(name, "").strip()
@@ -50,4 +54,9 @@ def create_pilot_app():
         Path(document_dir), max_bytes=int(environ.get("SALUD_DOCUMENT_MAX_BYTES", "10485760"))
     ) if document_dir else None
     pilot.include_router(document_router(dsn, verifier, partial(lookup_record, dsn), storage=storage))
+    pilot.include_router(observation_router(dsn, verifier, partial(lookup_record, dsn)))
+    pilot.include_router(report_router(dsn, verifier, partial(lookup_record, dsn)))
+    pilot.include_router(clinical_router(dsn, verifier, partial(lookup_record, dsn)))
+    if environ.get("SALUD_SYNTHETIC_MEDICAL_SHARES") == "1":
+        pilot.include_router(medical_share_router(dsn, verifier, partial(lookup_record, dsn), verifier.verified_recipient))
     return pilot

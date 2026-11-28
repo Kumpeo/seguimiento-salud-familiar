@@ -29,6 +29,7 @@ jobs:
         run: |
           python - <<'PY'
           import hashlib
+          import io
           import os
           import subprocess
           import tempfile
@@ -38,42 +39,115 @@ jobs:
           import psycopg
           from cryptography.fernet import Fernet
 
+          from apps.api.document_storage import PrivateDocumentStorage
           from apps.api.migrate_records import migrate
-          from apps.api.synthetic_backup import BackupContents, encrypt_backup, decrypt_backup
+          from apps.api.snapshot_backup import capture_snapshot, restore_documents
+          from apps.api.synthetic_backup import BackupContents, BackupError, encrypt_backup, decrypt_backup
 
           dsn = os.environ["SALUD_RECORDS_DSN"]
+          container = os.environ["SALUD_CI_CONTAINER"]
           migrate(dsn)
           sample = b"documento ficticio de ensayo de restauracion"
-          digest = hashlib.sha256(sample).hexdigest()
           with psycopg.connect(dsn) as conn:
               conn.execute("INSERT INTO record_families VALUES ('fake-family')")
               conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', true)")
-              conn.execute(
-                  "INSERT INTO documents (id, patient_id, storage_key, sha256, mime, size_bytes, source) "
-                  "VALUES (%s, 'fake-record', 'fake-document', %s, 'application/pdf', %s, 'ficticio')",
-                  (uuid.uuid4(), digest, len(sample)),
-              )
               schema_count = conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0]
 
-          container = os.environ["SALUD_CI_CONTAINER"]
-          dump = subprocess.check_output(["docker", "exec", container, "pg_dump", "-U", "salud_ci", "-Fc", "salud_ci"])
-          key = Fernet.generate_key()
           with tempfile.TemporaryDirectory() as tmp:
               root = Path(tmp)
+              originals = root / "originals"
+              originals.mkdir(mode=0o700)
+              storage = PrivateDocumentStorage(originals, max_bytes=1000)
+
+              def write_document(data):
+                  with storage.put_validated(io.BytesIO(data), lambda _: True) as (key, size, digest):
+                      with psycopg.connect(dsn) as conn:
+                          conn.execute(
+                              "INSERT INTO documents (id, patient_id, storage_key, sha256, mime, size_bytes, source) "
+                              "VALUES (%s, 'fake-record', %s, %s, 'application/pdf', %s, 'ficticio')",
+                              (uuid.uuid4(), key.hex, digest, size),
+                          )
+                      return key.hex
+
+              original_key = write_document(sample)
+
+              def dump_database(snapshot):
+                  # Esta alta ocurre después de exportar la instantánea.
+                  write_document(b"documento ficticio posterior a la instantanea")
+                  return subprocess.check_output([
+                      "docker", "exec", container, "pg_dump", "-U", "salud_ci",
+                      "-Fc", "--snapshot", snapshot, "salud_ci",
+                  ])
+
+              package = capture_snapshot(dsn, originals, dump_database)
+              assert package.documents == {original_key: sample}
+              with psycopg.connect(dsn) as conn:
+                  assert conn.execute("SELECT count(*) FROM documents").fetchone() == (2,)
+              key = Fernet.generate_key()
               encrypted = root / "backup-v1.encrypted"
-              encrypted.write_bytes(encrypt_backup(BackupContents(dump, {"fake-document": sample}), key))
+              encrypted.write_bytes(encrypt_backup(package, key))
               restored = decrypt_backup(encrypted.read_bytes(), key)
               subprocess.run(["docker", "exec", container, "createdb", "-U", "salud_ci", "salud_restore"], check=True)
               subprocess.run(
-                  ["docker", "exec", "-i", container, "pg_restore", "-U", "salud_ci", "-d", "salud_restore", "--exit-on-error"],
+                  ["docker", "exec", "-i", container, "pg_restore", "-U", "salud_ci",
+                   "-d", "salud_restore", "--exit-on-error", "--single-transaction"],
                   input=restored.database_dump, check=True,
               )
-              destination = root / "restored-fake-document"
-              destination.write_bytes(restored.documents["fake-document"])
+              destination = root / "restored"
               with psycopg.connect(dsn, dbname="salud_restore") as conn:
                   assert conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone() == (schema_count,)
                   assert conn.execute("SELECT id FROM records").fetchone() == ("fake-record",)
+                  assert conn.execute("SELECT count(*) FROM documents").fetchone() == (1,)
+                  missing = BackupContents(restored.database_dump, {})
+                  wrong = BackupContents(restored.database_dump, {original_key: b"incorrecto"})
+                  for invalid in (missing, wrong):
+                      try:
+                          restore_documents(conn, invalid, destination)
+                      except BackupError:
+                          assert not destination.exists()
+                      else:
+                          raise AssertionError("Se aceptó un conjunto inconsistente")
+                  restore_documents(conn, restored, destination)
                   row = conn.execute("SELECT storage_key, sha256, size_bytes FROM documents").fetchone()
-                  assert row == ("fake-document", hashlib.sha256(destination.read_bytes()).hexdigest(), destination.stat().st_size)
-          print("CP-14: restauración PostgreSQL y hash de original sintético verificados")
+                  recovered = destination / original_key
+                  assert row == (original_key, hashlib.sha256(recovered.read_bytes()).hexdigest(), recovered.stat().st_size)
+                  try:
+                      restore_documents(conn, restored, destination)
+                  except FileExistsError:
+                      assert recovered.read_bytes() == sample
+                  else:
+                      raise AssertionError("Se permitió sobrescribir destino")
+          print("CP-14: restauración de instantánea coherente PostgreSQL y originales validada")
+          PY
+      - name: Comprobar carga inicial local ficticia
+        env:
+          SALUD_SEED_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_pilot_local
+          SALUD_CI_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+
+          import psycopg
+
+          from infra.local.seed import seed_local
+
+          subprocess.run(
+              ["docker", "exec", os.environ["SALUD_CI_CONTAINER"], "createdb", "-U", "salud_ci", "salud_pilot_local"],
+              check=True,
+          )
+          dsn = os.environ["SALUD_SEED_DSN"]
+          seed_local(dsn, "fake-subject-a", "fake-subject-b")
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
+              assert conn.execute("SELECT count(*) FROM encounters").fetchone() == (4,)
+              assert conn.execute("SELECT count(*) FROM record_grants").fetchone() == (8,)
+          for invalid in (dsn, dsn.replace("/salud_pilot_local", "/salud_ci")):
+              try:
+                  seed_local(invalid, "fake-subject-a", "fake-subject-b")
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Carga inicial insegura aceptada")
+          print("Carga local sintética y guardas verificadas")
           PY
