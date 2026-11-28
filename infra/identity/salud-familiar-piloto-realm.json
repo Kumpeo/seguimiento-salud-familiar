@@ -60,7 +60,8 @@
       ],
       "firstName": "Adulto",
       "lastName": "Prueba B",
-      "email": "adulto-b@example.invalid"
+      "email": "adulto-b@example.invalid",
+      "emailVerified": true
     }
   ],
   "authenticatorConfig": [
