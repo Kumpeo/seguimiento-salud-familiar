@@ -38,6 +38,7 @@ jobs:
       - name: Arrancar Keycloak y verificar el realm importado
         env:
           SALUD_RECORDS_CI_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+          SALUD_CI_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           export SALUD_KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 24)"
