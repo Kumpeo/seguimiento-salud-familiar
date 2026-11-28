@@ -119,3 +119,35 @@ jobs:
                       raise AssertionError("Se permitió sobrescribir destino")
           print("CP-14: restauración de instantánea coherente PostgreSQL y originales validada")
           PY
+      - name: Comprobar carga inicial local ficticia
+        env:
+          SALUD_SEED_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_pilot_local
+          SALUD_CI_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+
+          import psycopg
+
+          from infra.local.seed import seed_local
+
+          subprocess.run(
+              ["docker", "exec", os.environ["SALUD_CI_CONTAINER"], "createdb", "-U", "salud_ci", "salud_pilot_local"],
+              check=True,
+          )
+          dsn = os.environ["SALUD_SEED_DSN"]
+          seed_local(dsn, "fake-subject-a", "fake-subject-b")
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
+              assert conn.execute("SELECT count(*) FROM encounters").fetchone() == (4,)
+              assert conn.execute("SELECT count(*) FROM record_grants").fetchone() == (8,)
+          for invalid in (dsn, dsn.replace("/salud_pilot_local", "/salud_ci")):
+              try:
+                  seed_local(invalid, "fake-subject-a", "fake-subject-b")
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Carga inicial insegura aceptada")
+          print("Carga local sintética y guardas verificadas")
+          PY
