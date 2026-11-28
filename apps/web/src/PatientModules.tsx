@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 
 type Field = {
   key: string
@@ -73,7 +73,7 @@ const clinical: Record<string, Definition[]> = {
     { title: 'Uso declarado de medicamentos', route: 'medication-uses', fields: [
       { key: 'medication_order_id', label: 'ID de indicación (opcional)' },
       day('period_start', 'Desde'), day('period_end', 'Hasta'),
-      { key: 'state', label: 'Estado de uso declarado', initial: 'desconocido', required: true },
+      select('state', 'Estado de uso declarado', ['desconocido', 'no_iniciado', 'en_curso', 'finalizado', 'no_consumido'], 'desconocido'),
       { key: 'reason', label: 'Motivo declarado', kind: 'textarea' },
     ] },
   ],
@@ -174,7 +174,7 @@ function FieldInputs({ fields, prefix, values, change, busy }: {
 }
 
 function RecordList({ rows, fields, action }: {
-  rows: Row[]; fields: readonly Field[]; action?: (row: Row) => React.ReactNode;
+  rows: Row[]; fields: readonly Field[]; action?: (row: Row) => ReactNode;
 }) {
   return <ol className="encounter-list">{rows.map(row => <li key={row.id}>
     <p className="record-id">ID: {row.id}</p>
