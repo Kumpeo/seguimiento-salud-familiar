@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, Mock
@@ -105,3 +106,15 @@ def test_report_fails_closed_if_audit_fails(api, monkeypatch):
     )
     assert response.status_code == 500
     assert not response.content.startswith(b"%PDF")
+
+
+def test_summary_keeps_one_page():
+    payload = reports.ReportRequest(kind="resumen")
+    rows = [("Ejemplo", [f"Dato ficticio {i}: " + "texto " * 200 for i in range(200)])]
+    pdf = reports.render_report("fake-patient", payload, rows, datetime.now(UTC))
+    assert len(re.findall(rb"/Type /Page\b", pdf)) == 1
+
+
+def test_specialty_selection_requires_specialty_kind():
+    with pytest.raises(ValueError):
+        reports.ReportRequest(kind="completo", observation_types=["ficticio"])
