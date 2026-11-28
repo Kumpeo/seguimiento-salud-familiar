@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 from xml.sax.saxutils import escape
 
 import psycopg
@@ -13,6 +13,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from .access_policy import Action, allows
@@ -25,13 +27,17 @@ class ReportRequest(BaseModel):
 
     kind: Literal["resumen", "especialidad", "completo"]
     specialty: str | None = Field(default=None, min_length=1, max_length=200)
+    observation_types: list[str] = Field(default_factory=list, max_length=30)
+    document_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def validate_specialty(self):
         if self.kind == "especialidad" and not (self.specialty and self.specialty.strip()):
             raise ValueError("Debe indicar una especialidad")
-        if self.kind != "especialidad" and self.specialty is not None:
-            raise ValueError("Especialidad solo válida para el informe por especialidad")
+        if self.kind != "especialidad" and (self.specialty is not None or self.observation_types or self.document_ids):
+            raise ValueError("Selección de antecedentes solo válida para el informe por especialidad")
+        if any(not label.strip() or len(label) > 200 for label in self.observation_types):
+            raise ValueError("Tipo de medición no válido")
         return self
 
 
@@ -72,9 +78,24 @@ def report_sections(conn: psycopg.Connection, patient_id: str, request: ReportRe
             "AND specialty = %s ORDER BY occurred_at, id LIMIT %s",
             (request.specialty,),
         )
+        if request.observation_types:
+            collect(
+                "Mediciones seleccionadas (no inferidas por especialidad)",
+                "SELECT measured_at, type, value, unit, method, source_id FROM observations "
+                "WHERE patient_id = %s AND type = ANY(%s) ORDER BY measured_at, id LIMIT %s",
+                (request.observation_types,),
+            )
+        if request.document_ids:
+            collect(
+                "Documentos seleccionados (referencias)",
+                "SELECT id, document_date, mime, source, verification FROM documents "
+                "WHERE patient_id = %s AND id = ANY(%s) ORDER BY document_date NULLS LAST, id LIMIT %s",
+                (request.document_ids,),
+            )
         sections.append(("Nota de completitud", [
-            "Las mediciones, documentos, exámenes y medicamentos sin clasificación explícita "
-            "por especialidad no se atribuyen a esta especialidad.",
+            "Las mediciones y documentos solo se incluyen mediante selección explícita. "
+            "Los exámenes y medicamentos sin clasificación no se atribuyen a esta especialidad.",
+            "No reemplaza la historia clínica institucional. Campos ausentes no equivalen a resultados normales.",
         ]))
         return sections
 
@@ -126,7 +147,59 @@ def report_sections(conn: psycopg.Connection, patient_id: str, request: ReportRe
     return sections
 
 
+def _render_summary(patient_id: str, sections, generated_at: datetime) -> bytes:
+    """Una página ejecutiva; señala explícitamente los datos que no caben."""
+    buffer = BytesIO()
+    page = canvas.Canvas(buffer, pagesize=A4, pageCompression=1)
+    width, height = A4
+    left = 36
+    usable_width = width - 2 * left
+    y = height - 42
+    shortened = False
+
+    def line(text, size=10, bold=False):
+        nonlocal y, shortened
+        font = "Helvetica-Bold" if bold else "Helvetica"
+        text = " ".join(str(text).split())
+        if stringWidth(text, font, size) > usable_width:
+            text = text[: min(len(text), 240)]
+            while text and stringWidth(text + "...", font, size) > usable_width:
+                text = text[:-1]
+            text += "..."
+            shortened = True
+        page.setFont(font, size)
+        page.drawString(left, y, text)
+        y -= size + 5
+
+    page.setTitle("Resumen de salud")
+    line("Seguimiento de Salud Familiar", 17, True)
+    line("Resumen ejecutivo · versión 1", 13, True)
+    line(f"Expediente: {patient_id}")
+    line(f"Generado: {generated_at.isoformat()}")
+    line("Información registrada por usuarios; sin revisión médica implícita.")
+    for title, lines in sections:
+        if y < 100:
+            shortened = True
+            break
+        line(title, 11, True)
+        for item in lines:
+            if y < 100:
+                shortened = True
+                break
+            line(item)
+    y = 65
+    if shortened:
+        line("Resumen abreviado: puede haber más registros. Consulte el informe completo.", 9, True)
+    line("Fechas y fuentes disponibles según cada registro; faltantes no equivalen a normalidad.", 9)
+    line("No reemplaza la historia clínica institucional.", 9)
+    page.showPage()
+    page.save()
+    return buffer.getvalue()
+
+
 def render_report(patient_id: str, request: ReportRequest, sections, generated_at: datetime) -> bytes:
+    if request.kind == "resumen":
+        return _render_summary(patient_id, sections, generated_at)
     buffer = BytesIO()
     styles = getSampleStyleSheet()
     story = []
