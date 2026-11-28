@@ -20,3 +20,24 @@ form { display: grid; gap: .75rem; margin-top: 1rem; }
 input { width: 100%; min-width: 0; padding: .75rem; font: inherit; border: 1px solid #627d72; border-radius: .25rem; }
 input:focus-visible { outline: 3px solid #143636; outline-offset: 3px; }
 .encounter-list li { overflow-wrap: anywhere; }
+
+.patient-workspace { margin-top: 2rem; padding: clamp(1rem, 4vw, 1.5rem); }
+.active-patient { color: #123d35; background: #eef4ef; padding: .75rem 1rem; border-left: 4px solid #236959; overflow-wrap: anywhere; }
+.module-nav { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: 1rem; border-bottom: 1px solid #becbc0; }
+.module-nav button { background: #e5ede8; color: #143636; padding: .7rem .85rem; }
+.module-nav button[aria-pressed="true"] { background: #175747; color: white; }
+.module-card { margin-top: 1rem; border: 1px solid #becbc0; padding: clamp(.75rem, 3vw, 1.25rem); }
+.module-card h3 { margin: 0 0 1rem; font-size: 1.1rem; }
+.clinical-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; }
+.clinical-field { display: grid; gap: .35rem; align-content: start; }
+textarea { min-width: 0; width: 100%; min-height: 5rem; resize: vertical; padding: .75rem; font: inherit; border: 1px solid #627d72; border-radius: .25rem; }
+textarea:focus-visible { outline: 3px solid #143636; outline-offset: 3px; }
+.clinical-field label { font-weight: 600; font-size: .92rem; }
+.clinical-field select { width: 100%; min-width: 0; }
+.record-id { font-size: .85rem; color: #41605b; overflow-wrap: anywhere; }
+dl { margin: .5rem 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem 1rem; }
+dt { font-weight: 600; font-size: .85rem; }
+dd { margin: .2rem 0; overflow-wrap: anywhere; }
+.metrics { background: #eef4ef; padding: .85rem; border-radius: .25rem; }
+.series-chart { margin: .75rem 0; }
+.series-chart svg { width: 100%; height: auto; color: #175747; }
