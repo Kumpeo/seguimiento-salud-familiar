@@ -76,11 +76,111 @@ jobs:
               history.get_by_label("Identificador del expediente ficticio").fill("ejemplo")
               history.get_by_role("button", name="Consultar encuentros").click()
               expect(history.get_by_text("Consulta ficticia")).to_be_visible()
+              workspace = page.get_by_role("region", name="Expediente autorizado")
+              expect(workspace.get_by_text("Paciente activo:", exact=False)).to_be_visible()
+
+              def create_encounter(route):
+                  assert route.request.method == "POST"
+                  assert route.request.headers["authorization"] == "Bearer token-ficticio"
+                  payload = route.request.post_data_json
+                  assert payload["specialty"] == "Ejemplo de alta"
+                  assert "patient_id" not in payload
+                  assert payload["occurred_at"].endswith("Z")
+                  route.fulfill(status=201, json={"id": "alta-ficticia", **payload})
+
+              page.route("**/api/v1/expedientes/ejemplo/encuentros", create_encounter)
+              create_panel = workspace.get_by_role("region", name="Nuevo encuentro")
+              create_panel.get_by_label("Fecha y hora del encuentro").fill("2026-11-28T09:15")
+              create_panel.get_by_label("Especialidad").fill("Ejemplo de alta")
+              create_panel.get_by_role("button", name="Guardar registro").click()
+              expect(create_panel.get_by_role("status")).to_have_text("Registro guardado.")
+
+              workspace.get_by_role("button", name="Documentos", exact=True).click()
+              docs = workspace.get_by_role("region", name="Documentos", exact=True)
+              metadata = {"id": "doc-ficticio", "mime": "application/pdf", "source": "manual",
+                          "size_bytes": 12, "verification": "documental", "document_date": None}
+
+              def upload(route):
+                  assert route.request.method == "POST"
+                  assert route.request.headers["content-type"] == "application/pdf"
+                  assert route.request.headers["x-document-source"] == "manual"
+                  route.fulfill(status=201, json=metadata)
+
+              page.route("**/api/v1/expedientes/ejemplo/documentos", upload)
+              docs.get_by_label("Archivo ficticio").set_input_files({
+                  "name": "ficticio.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-ficticio",
+              })
+              docs.get_by_role("button", name="Cargar documento").click()
+              expect(docs.get_by_role("status")).to_have_text("Documento registrado.")
+              page.route("**/api/v1/expedientes/ejemplo/documentos/doc-ficticio/descarga",
+                         lambda route: route.fulfill(content_type="application/pdf", body=b"%PDF-ficticio"))
+              with page.expect_download() as download:
+                  docs.get_by_role("button", name="Descargar archivo").click()
+              assert download.value.suggested_filename == "documento.pdf"
+
+              workspace.get_by_role("button", name="Exámenes", exact=True).click()
+              exams = workspace.get_by_role("region", name="Resultados independientes")
+              def exam_result(route):
+                  payload = route.request.post_data_json
+                  assert payload["analyte"] == "analito ficticio"
+                  assert payload["source_type"] == "declarado"
+                  assert "exam_order_id" not in payload
+                  route.fulfill(status=201, json={"id": "resultado-ficticio", **payload})
+              page.route("**/api/v1/patients/ejemplo/exam-results", exam_result)
+              exams.get_by_label("Examen o analito").fill("analito ficticio")
+              exams.get_by_label("Valor registrado").fill("13.5")
+              exams.get_by_label("Unidad", exact=True).fill("unidad ficticia")
+              exams.get_by_role("button", name="Guardar registro").click()
+              expect(exams.get_by_text("analito ficticio")).to_be_visible()
+              expect(exams.get_by_role("status")).to_have_text("Registro guardado.")
+
+              workspace.get_by_role("button", name="Medicamentos", exact=True).click()
+              uses = workspace.get_by_role("region", name="Uso declarado de medicamentos")
+              def med_use(route):
+                  payload = route.request.post_data_json
+                  assert payload["state"] == "no_consumido"
+                  assert "declared_by" not in payload
+                  route.fulfill(status=201, json={"id": "uso-ficticio", **payload})
+              page.route("**/api/v1/patients/ejemplo/medication-uses", med_use)
+              uses.get_by_label("Estado de uso declarado").select_option("no_consumido")
+              uses.get_by_role("button", name="Guardar registro").click()
+              expect(uses.get_by_role("status")).to_have_text("Registro guardado.")
+
+              workspace.get_by_role("button", name="Mediciones", exact=True).click()
+              dashboard = workspace.get_by_role("region", name="Dashboard descriptivo")
+              def series(route):
+                  query = parse_qs(urlparse(route.request.url).query)
+                  assert query["type"] == ["tipo ficticio"] and query["unit"] == ["unidad ficticia"]
+                  route.fulfill(json={"type": "tipo ficticio", "unit": "unidad ficticia", "count": 2,
+                      "min": "10", "max": "20", "average": "15", "series": [
+                          {"id": "medicion-a", "value": "10", "unit": "unidad ficticia", "measured_at": "2026-01-01T10:00:00Z"},
+                          {"id": "medicion-b", "value": "20", "unit": "unidad ficticia", "measured_at": "2026-01-02T10:00:00Z"},
+                      ]})
+              page.route("**/api/v1/expedientes/ejemplo/dashboard?*", series)
+              dashboard.get_by_label("Tipo de medición").fill("tipo ficticio")
+              dashboard.get_by_label("Unidad exacta").fill("unidad ficticia")
+              dashboard.get_by_role("button", name="Consultar serie").click()
+              expect(dashboard.get_by_role("img", name="Serie cronológica en unidad ficticia")).to_be_visible()
+              expect(dashboard.get_by_role("status")).to_have_text("2 mediciones")
+
+              workspace.get_by_role("button", name="Informes", exact=True).click()
+              reports = workspace.get_by_role("region", name="Informes PDF")
+              def report(route):
+                  assert route.request.post_data_json == {"kind": "resumen"}
+                  route.fulfill(content_type="application/pdf", body=b"%PDF-ficticio")
+              page.route("**/api/v1/expedientes/ejemplo/informes", report)
+              with page.expect_download() as report_download:
+                  reports.get_by_role("button", name="Generar y descargar PDF").click()
+              assert report_download.value.suggested_filename == "informe-resumen.pdf"
+              assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+              workspace.get_by_role("button", name="Encuentros", exact=True).click()
+
               page.unroute("**/api/v1/expedientes/ejemplo/encuentros?*", encounters)
               page.route("**/api/v1/expedientes/ejemplo/encuentros?*", lambda route: route.fulfill(status=404))
               history.get_by_role("button", name="Consultar encuentros").click()
               expect(history.get_by_role("status")).to_have_text("Expediente no disponible para esta sesión.")
               expect(history.get_by_text("Consulta ficticia")).to_have_count(0)
+              expect(workspace).to_have_count(0)
               history.get_by_role("button", name="Cerrar sesión local").click()
               expect(history.get_by_label("Identificador del expediente ficticio")).to_have_count(0)
               assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
