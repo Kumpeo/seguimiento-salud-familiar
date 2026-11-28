@@ -426,22 +426,36 @@ function Dashboard({ props }: { props: Props }) {
 function Reports({ props }: { props: Props }) {
   const [kind, setKind] = useState('resumen')
   const [specialty, setSpecialty] = useState('')
+  const [observationTypes, setObservationTypes] = useState('')
+  const [documentIds, setDocumentIds] = useState('')
+  const [preview, setPreview] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const request = useRequest(props)
 
-  async function generate(event: FormEvent) {
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+
+  async function generate(event: FormEvent, view = false) {
     event.preventDefault()
+    setPreview('')
     setBusy(true)
     setStatus('Generando informe…')
     try {
-      const payload = kind === 'especialidad' ? { kind, specialty: specialty.trim() } : { kind }
+      const payload: Record<string, string | string[]> = { kind }
+      if (kind === 'especialidad') {
+        payload.specialty = specialty.trim()
+        const types = observationTypes.split(',').map(value => value.trim()).filter(Boolean)
+        const docs = documentIds.split(',').map(value => value.trim()).filter(Boolean)
+        if (types.length) payload.observation_types = types
+        if (docs.length) payload.document_ids = docs
+      }
       const response = await request(recordUrl(props, 'informes'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       })
       const blob = await response.blob()
       if (blob.type !== 'application/pdf') throw new Error('Tipo de informe inesperado')
-      saveFile(blob, 'informe-' + kind + '.pdf')
+      if (view) setPreview(URL.createObjectURL(blob))
+      else saveFile(blob, 'informe-' + kind + '.pdf')
       setStatus('Informe generado.')
     } catch (error) { setStatus(errorText(error)) }
     finally { setBusy(false) }
@@ -450,7 +464,7 @@ function Reports({ props }: { props: Props }) {
   return <section className="module-card" aria-label="Informes PDF">
     <h3>Informes PDF</h3>
     <p>Recopilación de datos registrados por el usuario. No sustituye la historia clínica institucional.</p>
-    <form onSubmit={generate}>
+    <form onSubmit={event => generate(event, (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'preview')}>
       <label htmlFor="report-kind">Tipo de informe</label>
       <select id="report-kind" value={kind} disabled={busy} onChange={event => setKind(event.target.value)}>
         <option value="resumen">Resumen ejecutivo</option><option value="especialidad">Por especialidad</option>
@@ -459,10 +473,19 @@ function Reports({ props }: { props: Props }) {
       {kind === 'especialidad' && <>
         <label htmlFor="report-specialty">Especialidad</label>
         <input id="report-specialty" value={specialty} required disabled={busy} onChange={event => setSpecialty(event.target.value)} />
+        <label htmlFor="report-series">Tipos de mediciones a incluir (separados por coma)</label>
+        <input id="report-series" value={observationTypes} disabled={busy} onChange={event => setObservationTypes(event.target.value)} />
+        <label htmlFor="report-documents">IDs de documentos a incluir (separados por coma)</label>
+        <input id="report-documents" value={documentIds} disabled={busy} onChange={event => setDocumentIds(event.target.value)} />
       </>}
       <button type="submit" disabled={busy}>Generar y descargar PDF</button>
+      <button type="submit" value="preview" disabled={busy}>Generar vista previa</button>
     </form>
     <p role="status">{status}</p>
+    {preview && <div>
+      <iframe className="report-preview" title="Vista previa del informe generado" src={preview} />
+      <a href={preview} download={'informe-' + kind + '.pdf'}>Descargar vista previa</a>
+    </div>}
   </section>
 }
 
