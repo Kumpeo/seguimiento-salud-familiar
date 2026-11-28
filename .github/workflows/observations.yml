@@ -86,6 +86,18 @@ jobs:
                       conn, subject="fake-subject", patient_id="synthetic-one", resource_type=resource_type,
                       resource_id=uuid4(), action="create", outcome=ReadOutcome.ALLOWED,
                   )
+              if conn.execute("SELECT to_regclass('medication_orders')").fetchone()[0] is not None:
+                  conn.execute(
+                      "INSERT INTO medication_uses (id, patient_id, state, declared_by) VALUES (%s, 'synthetic-one', 'no_consumido', 'fake-subject')",
+                      (uuid4(),),
+                  )
+                  conn.execute(
+                      "INSERT INTO medication_acquisitions (id, patient_id, status) VALUES (%s, 'synthetic-one', 'ficticio')",
+                      (uuid4(),),
+                  )
+                  content = dict(report_sections(conn, "synthetic-one", ReportRequest(kind="completo")))
+                  assert any("no_consumido" in line for line in content["Uso declarado de medicamentos"])
+                  assert any("ficticio" in line for line in content["Adquisiciones declaradas (no prueban consumo)"])
               for kind in ("resumen", "especialidad", "completo"):
                   payload = ReportRequest(kind=kind, specialty="ficticia" if kind == "especialidad" else None)
                   sections = report_sections(conn, "synthetic-one", payload)
