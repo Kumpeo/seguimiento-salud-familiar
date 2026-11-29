@@ -1,5 +1,6 @@
 """Navegación real del piloto desde Vite, autenticada por el Keycloak de CI."""
 
+import os
 import subprocess
 import sys
 import time
@@ -64,6 +65,11 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 documents = page.get_by_role("region", name="Documentos", exact=True)
                 documents.get_by_role("button", name="Consultar documentos").click()
                 expect(documents.get_by_text("application/pdf", exact=True)).to_be_visible()
+                originals = [item for item in Path(os.environ["SALUD_DOCUMENT_STORAGE_DIR"]).iterdir() if item.is_file()]
+                assert len(originals) == 1
+                with page.expect_download(timeout=20000) as original_download:
+                    documents.get_by_role("button", name="Descargar archivo").click()
+                assert Path(original_download.value.path()).read_bytes() == originals[0].read_bytes()
 
                 nav.get_by_role("button", name="Exámenes").click()
                 results = page.get_by_role("region", name="Resultados independientes")
