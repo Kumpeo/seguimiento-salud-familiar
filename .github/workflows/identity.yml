@@ -29,7 +29,9 @@ jobs:
       - run: npm --prefix apps/web install --no-audit --no-fund
       - name: Preparar navegador de pruebas
         run: |
+          command -v file >/dev/null
           python -m pip install -r apps/api/requirements-dev.txt playwright==1.58.0
+          python -c 'import reportlab'
           if command -v google-chrome >/dev/null; then
             python -m playwright install chromium --only-shell
           else
@@ -54,5 +56,8 @@ jobs:
           kc config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$SALUD_KEYCLOAK_ADMIN_PASSWORD"
           for user in adulto-a adulto-b; do
             kc set-password -r salud-familiar-piloto --username "$user" --new-password "$SALUD_CI_INITIAL_PASSWORD" --temporary
+            # Solo cuentas ficticias importadas en el realm desechable de CI.
+            fixture_id="$(kc get users -r salud-familiar-piloto -q username="$user" -q exact=true | jq -er 'if length == 1 then .[0].id else error("Cuenta ficticia no encontrada") end')"
+            kc update "users/$fixture_id" -r salud-familiar-piloto -s emailVerified=true
           done
           python -m infra.identity.check_mfa
