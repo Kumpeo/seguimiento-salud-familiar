@@ -22,6 +22,9 @@ from apps.api.synthetic_backup import decrypt_backup, encrypt_backup
 
 def checked(response, status):
     assert response.status_code == status, f"Se esperaba {status}; llegó {response.status_code}"
+    if status == 204:
+        assert not response.content
+        return response
     return response.json() if response.headers.get("content-type", "").startswith("application/json") else response
 
 
