@@ -45,7 +45,8 @@ jobs:
           set -euo pipefail
           export SALUD_KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$SALUD_KEYCLOAK_ADMIN_PASSWORD"
-          trap 'docker compose -f infra/identity/compose.yaml logs --tail 100; docker compose -f infra/identity/compose.yaml down' EXIT
+          export SALUD_DOCUMENT_STORAGE_DIR="$(mktemp -d)"
+          trap 'docker compose -f infra/identity/compose.yaml logs --tail 100; docker compose -f infra/identity/compose.yaml down; rm -rf -- "$SALUD_DOCUMENT_STORAGE_DIR"' EXIT
           docker compose -f infra/identity/compose.yaml up -d
           issuer=http://127.0.0.1:8080/realms/salud-familiar-piloto
           curl --fail --silent --show-error --retry 35 --retry-all-errors --retry-delay 2 --max-time 5 "$issuer/.well-known/openid-configuration" -o oidc.json
