@@ -7,7 +7,6 @@ from io import BytesIO
 from os import environ
 from pathlib import Path
 from subprocess import CompletedProcess, check_output, run
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
@@ -41,8 +40,8 @@ def check_clinical(dsn, first, second):
     clinical = f"/api/v1/patients/{patient}"
     when = "2026-01-01T12:00:00Z"
 
-    with TemporaryDirectory() as directory, patch.dict(environ, {
-        "SALUD_DOCUMENT_STORAGE_DIR": directory,
+    directory = environ["SALUD_DOCUMENT_STORAGE_DIR"]
+    with patch.dict(environ, {
         "SALUD_SYNTHETIC_MEDICAL_SHARES": "1",
     }), patch("apps.api.document_validation.run", side_effect=fixture_scanner):
         with TestClient(create_pilot_app()) as client:
