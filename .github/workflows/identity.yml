@@ -57,8 +57,5 @@ jobs:
           kc config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$SALUD_KEYCLOAK_ADMIN_PASSWORD"
           for user in adulto-a adulto-b; do
             kc set-password -r salud-familiar-piloto --username "$user" --new-password "$SALUD_CI_INITIAL_PASSWORD" --temporary
-            # Solo cuentas ficticias importadas en el realm desechable de CI.
-            fixture_id="$(kc get users -r salud-familiar-piloto -q username="$user" -q exact=true | jq -er 'if length == 1 then .[0].id else error("Cuenta ficticia no encontrada") end')"
-            kc update "users/$fixture_id" -r salud-familiar-piloto -s emailVerified=true
           done
           python -m infra.identity.check_mfa
