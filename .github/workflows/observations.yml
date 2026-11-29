@@ -77,4 +77,31 @@ jobs:
               conn.rollback()
           assert list_observations(dsn, "synthetic-one", type=earlier.type, unit="unidad-a") == [earlier, later]
           print("Mediciones, aislamiento, unidades, procedencia, orden y transacciones verificados")
+          from apps.api.reports import ReportRequest, report_sections, render_report
+          from apps.api.resource_audit import insert_resource_audit
+          from apps.api.records import ReadOutcome
+          with psycopg.connect(dsn) as conn:
+              for resource_type in ("observation", "report"):
+                  insert_resource_audit(
+                      conn, subject="fake-subject", patient_id="synthetic-one", resource_type=resource_type,
+                      resource_id=uuid4(), action="create", outcome=ReadOutcome.ALLOWED,
+                  )
+              if conn.execute("SELECT to_regclass('medication_orders')").fetchone()[0] is not None:
+                  conn.execute(
+                      "INSERT INTO medication_uses (id, patient_id, state, declared_by) VALUES (%s, 'synthetic-one', 'no_consumido', 'fake-subject')",
+                      (uuid4(),),
+                  )
+                  conn.execute(
+                      "INSERT INTO medication_acquisitions (id, patient_id, status) VALUES (%s, 'synthetic-one', 'ficticio')",
+                      (uuid4(),),
+                  )
+                  content = dict(report_sections(conn, "synthetic-one", ReportRequest(kind="completo")))
+                  assert any("no_consumido" in line for line in content["Uso declarado de medicamentos"])
+                  assert any("ficticio" in line for line in content["Adquisiciones declaradas (no prueban consumo)"])
+              for kind in ("resumen", "especialidad", "completo"):
+                  payload = ReportRequest(kind=kind, specialty="ficticia" if kind == "especialidad" else None)
+                  sections = report_sections(conn, "synthetic-one", payload)
+                  assert render_report("synthetic-one", payload, sections, datetime.now(UTC)).startswith(b"%PDF-")
+              assert conn.execute("SELECT count(*) FROM resource_audit WHERE resource_type IN ('observation', 'report')").fetchone()[0] == 2
+          print("Auditoría y generación PDF verificadas con datos ficticios")
           PY
