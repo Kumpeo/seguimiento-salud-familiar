@@ -35,3 +35,7 @@ jobs:
           grep -q 'Seguimiento de Salud Familiar' /tmp/salud-pilot.html
           asset=$(grep -oE '/assets/[^"]+\.js' /tmp/salud-pilot.html | head -1)
           curl --fail --silent --show-error "http://127.0.0.1:8000${asset}" -o /dev/null
+      - name: Comprobar configuración del modo sintético
+        run: |
+          set -euo pipefail
+          docker run --rm -e SALUD_PILOT_HOSTS=127.0.0.1 -e SALUD_PILOT_MODE=synthetic -e SALUD_OIDC_ISSUER=https://identity.example.invalid/realms/salud-familiar-piloto -e SALUD_OIDC_MFA_ACR=2 -e SALUD_RECORDS_DSN=postgresql://synthetic.invalid/db salud-familiar-pilot python -c "from apps.api.pilot import app; paths = {r.path for r in app.routes}; assert '/api/v1/health' in paths; assert '/api/v1/ready' in paths; assert any(p.startswith('/api/v1/expedientes/') for p in paths); assert '/docs' not in paths"
