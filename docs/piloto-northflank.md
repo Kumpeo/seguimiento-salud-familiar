@@ -28,3 +28,13 @@ Render sirve React y FastAPI bajo la misma URL por HTTPS. Neon aloja PostgreSQL 
 Cambiar el secreto desde Environment de Render, desplegar y comprobar que el servicio esté Live antes de consultar el endpoint de PostgreSQL. Registrar solo el resultado, sin copiar credenciales a Git ni a las evidencias.
 
 Alcance F0: demostración técnica con datos ficticios. La incorporación de datos reales requiere aprobación de la Puerta B.
+
+## Activar el piloto integrado con expedientes ficticios
+
+1. Preparar una base Neon dedicada `salud_pilot_synthetic`. Inyectar el DSN con `sslmode=verify-full` mediante un canal seguro como `SALUD_RECORDS_DSN`. Confirmar el host exacto en `SALUD_SYNTHETIC_NEON_HOST`.
+2. Generar el realm mediante `python infra/identity/render_pilot_realm.py` e importarlo en la instancia Keycloak del piloto con HTTPS. Asignar contraseñas temporales a las cuentas ficticias y obtener sus identificadores OIDC para `SALUD_LOCAL_SUBJECT_A` y `SALUD_LOCAL_SUBJECT_B`.
+3. Ejecutar `python -m infra.local.seed --neon` con esas variables desde un entorno autorizado. Carga cuatro expedientes ficticios y sus encuentros. El comando no forma parte del arranque de Render.
+4. Configurar `SALUD_INTEGRATED_PILOT=1`, `SALUD_RECORDS_DSN`, `SALUD_OIDC_ISSUER` y `SALUD_OIDC_MFA_ACR=2` en el servicio. Proporcionar el mismo emisor como argumento de compilación `VITE_SALUD_OIDC_ISSUER`. El emisor incluye `/realms/salud-familiar-piloto`. Construir y desplegar el commit de la rama verificado en CI.
+5. Confirmar HTTP 200 en `/api/v1/ready`. En modo integrado comprueba acceso de lectura a la tabla de expedientes. Iniciar sesión con una cuenta ficticia y completar MFA. Confirmar acceso al adulto y al menor de esa familia e indisponibilidad del expediente de la otra familia.
+
+Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Esta verificación cubre expedientes y acceso. La verificación remota de adjuntos requiere almacenamiento privado y antivirus operativos.
