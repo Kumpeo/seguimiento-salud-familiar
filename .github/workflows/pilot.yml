@@ -35,3 +35,12 @@ jobs:
           grep -q 'Seguimiento de Salud Familiar' /tmp/salud-pilot.html
           asset=$(grep -oE '/assets/[^"]+\.js' /tmp/salud-pilot.html | head -1)
           curl --fail --silent --show-error "http://127.0.0.1:8000${asset}" -o /dev/null
+      - name: Comprobar el arranque del piloto clínico
+        run: |
+          docker run --rm --network none \
+            -e SALUD_PILOT_HOSTS=piloto.example.invalid \
+            -e SALUD_INTEGRATED_PILOT=1 \
+            -e SALUD_RECORDS_DSN=postgresql://127.0.0.1/salud_ficticia \
+            -e SALUD_OIDC_ISSUER=https://identidad.example.invalid/realms/piloto \
+            -e SALUD_OIDC_MFA_ACR=2 \
+            salud-familiar-pilot python -c 'from pilot import app; assert any(route.path == "/api/v1/expedientes/{patient_id}" for route in app.routes)'

@@ -47,4 +47,15 @@ def index() -> FileResponse:
     return FileResponse(web / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+# El modo remoto se activa expresamente una vez configurados PostgreSQL y OIDC.
+if os.getenv("SALUD_INTEGRATED_PILOT") == "1":
+    from fastapi.routing import APIRoute
+
+    from apps.api.main import create_pilot_app
+
+    clinical_app = create_pilot_app()
+    for route in clinical_app.routes:
+        if isinstance(route, APIRoute) and route.path != "/api/v1/health":
+            app.router.routes.append(route)
+
 app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
