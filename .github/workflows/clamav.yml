@@ -1,0 +1,36 @@
+name: Verificar antivirus documental real
+on:
+  pull_request:
+    branches: [piloto-northflank, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar herramientas oficiales
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y file clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo freshclam --stdout
+          clamscan --version
+      - name: Generar PDF ficticio ordinario y comprobar la validación
+        run: |
+          python -m pip install -r apps/api/requirements-dev.txt
+          python - <<'PY'
+          from io import BytesIO
+          from reportlab.pdfgen import canvas
+          from apps.api.document_validation import validate_document
+
+          sample = BytesIO()
+          pdf = canvas.Canvas(sample)
+          pdf.drawString(72, 720, "Documento ficticio de prueba. Sin datos reales.")
+          pdf.save()
+          sample.seek(0)
+          assert validate_document(sample, "application/pdf")
+          print("PDF ficticio validado con libmagic y ClamAV reales.")
+          PY
