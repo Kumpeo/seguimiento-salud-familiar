@@ -3,6 +3,7 @@ WORKDIR /web
 COPY apps/web/package.json ./
 RUN npm install --no-audit --no-fund
 COPY apps/web/ ./
+ARG VITE_SALUD_OIDC_ISSUER
 RUN npm run build
 FROM python:3.13-slim
 WORKDIR /app
