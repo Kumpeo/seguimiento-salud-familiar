@@ -1,8 +1,11 @@
-"""Carga inicial exclusiva de la base local desechable del piloto."""
+"""Carga inicial de expedientes ficticios para bases dedicadas del piloto."""
 
 from datetime import UTC, datetime, timedelta
 from os import environ
+from sys import argv
 from uuid import UUID
+
+from psycopg.conninfo import conninfo_to_dict
 
 import psycopg
 
@@ -10,11 +13,30 @@ from apps.api.migrate_records import migrate
 
 
 def seed_local(dsn: str, first: str, second: str) -> None:
-    if not first or not second or first == second:
-        raise ValueError("Se requieren dos identificadores OIDC ficticios distintos")
     with psycopg.connect(dsn, connect_timeout=5) as conn:
         if conn.info.host not in ("127.0.0.1", "localhost") or conn.info.dbname != "salud_pilot_local":
             raise ValueError("Solo se admite la base local desechable salud_pilot_local")
+    seed_synthetic(dsn, first, second)
+
+
+def seed_neon(dsn: str, first: str, second: str, expected_host: str) -> None:
+    options = conninfo_to_dict(dsn)
+    if (
+        not expected_host.endswith(".neon.tech")
+        or "," in expected_host
+        or options.get("host") != expected_host
+        or options.get("hostaddr")
+        or options.get("service")
+        or options.get("dbname") != "salud_pilot_synthetic"
+        or options.get("sslmode") != "verify-full"
+    ):
+        raise ValueError("Se requiere el endpoint Neon explícito, TLS verificado y la base salud_pilot_synthetic")
+    seed_synthetic(dsn, first, second)
+
+
+def seed_synthetic(dsn: str, first: str, second: str) -> None:
+    if not first or not second or first == second:
+        raise ValueError("Se requieren dos identificadores OIDC ficticios distintos")
     migrate(dsn)
     with psycopg.connect(dsn, connect_timeout=5) as conn:
         conn.execute("LOCK TABLE record_accounts, records IN EXCLUSIVE MODE")
@@ -45,9 +67,19 @@ def seed_local(dsn: str, first: str, second: str) -> None:
 
 
 if __name__ == "__main__":
-    seed_local(
-        environ["SALUD_RECORDS_DSN"],
-        environ["SALUD_LOCAL_SUBJECT_A"],
-        environ["SALUD_LOCAL_SUBJECT_B"],
-    )
+    if argv[1:] == ["--neon"]:
+        seed_neon(
+            environ["SALUD_RECORDS_DSN"],
+            environ["SALUD_LOCAL_SUBJECT_A"],
+            environ["SALUD_LOCAL_SUBJECT_B"],
+            environ["SALUD_SYNTHETIC_NEON_HOST"],
+        )
+    elif not argv[1:]:
+        seed_local(
+            environ["SALUD_RECORDS_DSN"],
+            environ["SALUD_LOCAL_SUBJECT_A"],
+            environ["SALUD_LOCAL_SUBJECT_B"],
+        )
+    else:
+        raise SystemExit("Uso: python -m infra.local.seed [--neon]")
     print("Cuatro expedientes ficticios y encuentros de ejemplo creados.")
