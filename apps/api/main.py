@@ -18,7 +18,7 @@ def health() -> Health:
     return Health()
 
 
-def create_pilot_app():
+def create_pilot_app(*, allowed_hosts=None, remote=False):
     """Configura el servicio sintético de expedientes con sus dependencias reales."""
     from functools import partial
     from pathlib import Path
@@ -44,9 +44,19 @@ def create_pilot_app():
 
     dsn = settings["SALUD_RECORDS_DSN"]
     verifier = TokenVerifier(settings["SALUD_OIDC_ISSUER"], settings["SALUD_OIDC_MFA_ACR"])
-    pilot = FastAPI(title=app.title, version=app.version)
-    pilot.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    pilot.add_api_route("/api/v1/health", health, response_model=Health)
+    pilot = FastAPI(
+        title=app.title, version=app.version,
+        docs_url=None if remote else "/docs",
+        redoc_url=None if remote else "/redoc",
+        openapi_url=None if remote else "/openapi.json",
+    )
+    pilot.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=allowed_hosts or ["127.0.0.1", "localhost", "testserver"],
+        www_redirect=False,
+    )
+    if not remote:
+        pilot.add_api_route("/api/v1/health", health, response_model=Health)
     pilot.include_router(record_router(verifier, partial(lookup_record, dsn), partial(audit_record_read, dsn)))
     pilot.include_router(encounter_router(dsn, verifier, partial(lookup_record, dsn)))
     document_dir = environ.get("SALUD_DOCUMENT_STORAGE_DIR", "").strip()
