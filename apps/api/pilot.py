@@ -16,6 +16,7 @@ if not hosts or any("*" in host for host in hosts):
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts, www_redirect=False)
+integrated_pilot = os.getenv("SALUD_INTEGRATED_PILOT") == "1"
 web = Path(__file__).resolve().parent / "web"
 
 
@@ -26,12 +27,14 @@ def health() -> Health:
 
 @app.get("/api/v1/ready")
 def readiness() -> JSONResponse:
-    database_url = os.getenv("SALUD_PILOT_DATABASE_URL")
+    dsn_variable = "SALUD_RECORDS_DSN" if integrated_pilot else "SALUD_PILOT_DATABASE_URL"
+    database_url = os.getenv(dsn_variable)
+    probe = "SELECT 1 FROM records LIMIT 0" if integrated_pilot else "SELECT 1"
     status = "unavailable"
     if database_url:
         try:
             with psycopg.connect(database_url, connect_timeout=3, autocommit=True) as conn:
-                conn.execute("SELECT 1").fetchone()
+                conn.execute(probe)
             status = "ok"
         except psycopg.Error:
             pass
@@ -48,7 +51,7 @@ def index() -> FileResponse:
 
 
 # El modo remoto se activa expresamente una vez configurados PostgreSQL y OIDC.
-if os.getenv("SALUD_INTEGRATED_PILOT") == "1":
+if integrated_pilot:
     from fastapi.routing import APIRoute
 
     from apps.api.main import create_pilot_app
