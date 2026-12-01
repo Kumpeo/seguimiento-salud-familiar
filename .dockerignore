@@ -1,8 +1,8 @@
 **
 !apps/
 !apps/api/
-!apps/api/main.py
-!apps/api/pilot.py
+!apps/api/*.py
+apps/api/test_*.py
 !apps/api/requirements.txt
 !apps/web/
 !apps/web/package.json
