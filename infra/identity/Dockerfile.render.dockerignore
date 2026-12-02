@@ -1,0 +1,5 @@
+**
+!infra/
+!infra/identity/
+!infra/identity/render_pilot_realm.py
+!infra/identity/salud-familiar-piloto-realm.json
