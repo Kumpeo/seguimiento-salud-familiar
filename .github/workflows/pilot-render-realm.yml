@@ -1,0 +1,34 @@
+name: Verificar realm remoto del piloto
+on:
+  pull_request:
+    branches: [piloto-northflank]
+
+permissions:
+  contents: read
+
+jobs:
+  realm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar realm sintético
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from infra.identity.render_pilot_realm import render_realm
+
+          remote = render_realm()
+          local = json.loads(Path("infra/identity/salud-familiar-piloto-realm.json").read_text())
+          origin = "https://seguimiento-salud-familiar.onrender.com"
+          assert remote["sslRequired"] == "all"
+          assert all(not user.get("credentials") for user in remote["users"])
+          [client] = [item for item in remote["clients"] if item["clientId"] == "salud-familiar-web"]
+          [local_client] = [item for item in local["clients"] if item["clientId"] == "salud-familiar-web"]
+          assert client["webOrigins"] == [origin]
+          assert client["redirectUris"] == [origin + "/"]
+          client["webOrigins"] = local_client["webOrigins"]
+          client["redirectUris"] = local_client["redirectUris"]
+          remote["sslRequired"] = local["sslRequired"]
+          assert remote == local
+          PY
