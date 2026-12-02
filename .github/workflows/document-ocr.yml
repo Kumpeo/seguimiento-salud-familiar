@@ -1,0 +1,25 @@
+name: Verificar OCR en español
+on:
+  pull_request:
+    branches: [piloto-northflank]
+    paths: ['apps/api/document_ocr.py', '.github/workflows/document-ocr.yml']
+permissions:
+  contents: read
+jobs:
+  ocr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr-spa imagemagick fonts-dejavu-core
+      - name: Extraer texto provisional de una imagen ficticia
+        run: |
+          convert -size 900x160 xc:white -fill black -font DejaVu-Sans -pointsize 46 \
+            -gravity center -annotate 0 'Consulta ficticia' "${RUNNER_TEMP}/ocr.png"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from apps.api.document_ocr import extract_image_text
+
+          image = Path(os.environ["RUNNER_TEMP"], "ocr.png").read_bytes()
+          assert extract_image_text(image) == "Consulta ficticia"
+          PY
