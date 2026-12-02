@@ -67,3 +67,25 @@ jobs:
           migrate(os.environ["SALUD_RECORDS_DSN"])
           assert readiness().status_code == 200
           '
+      - name: Verificar carga ficticia en PostgreSQL temporal
+        run: |
+          docker run --rm --network host \
+            --mount "type=bind,source=$PWD/infra/local,target=/app/infra/local,readonly" \
+            -e SALUD_RECORDS_DSN=postgresql://postgres:pilot-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres \
+            salud-familiar-pilot python -c '
+          import os
+          import psycopg
+          from infra.local.seed import seed_synthetic
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          seed_synthetic(dsn, "subject-a", "subject-b")
+          try:
+              seed_synthetic(dsn, "subject-a", "subject-b")
+          except ValueError as error:
+              assert "ya contiene expedientes" in str(error)
+          else:
+              raise AssertionError("La segunda carga debió rechazarse")
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
+              assert conn.execute("SELECT count(*) FROM encounters").fetchone() == (4,)
+          '
