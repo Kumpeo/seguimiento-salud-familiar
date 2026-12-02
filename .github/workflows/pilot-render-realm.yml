@@ -9,6 +9,14 @@ permissions:
 jobs:
   realm:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: identity-ci-only
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Comprobar realm sintético
@@ -33,3 +41,19 @@ jobs:
               realm.pop("sslRequired", None)
           assert remote == local
           PY
+      - name: Arrancar la imagen de identidad con PostgreSQL temporal
+        run: |
+          set -euo pipefail
+          docker build -f infra/identity/Dockerfile.render -t salud-identity-ci .
+          docker run -d --name salud-identity-ci --network host \
+            -e KC_HTTP_ENABLED=true -e KC_HTTP_HOST=127.0.0.1 \
+            -e KC_HOSTNAME=https://identidad.example.invalid \
+            -e KC_PROXY_HEADERS=xforwarded \
+            -e KC_DB_URL=jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres \
+            -e KC_DB_USERNAME=postgres -e KC_DB_PASSWORD=identity-ci-only salud-identity-ci
+          trap 'docker rm -f salud-identity-ci >/dev/null' EXIT
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 4 \
+            -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Port: 443' \
+            http://127.0.0.1:8080/realms/salud-familiar-piloto/.well-known/openid-configuration \
+            -o /tmp/salud-identity-discovery.json
+          jq -e '.issuer == "https://identidad.example.invalid/realms/salud-familiar-piloto"' /tmp/salud-identity-discovery.json
