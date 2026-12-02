@@ -44,3 +44,20 @@ jobs:
             -e SALUD_OIDC_ISSUER=https://identidad.example.invalid/realms/piloto \
             -e SALUD_OIDC_MFA_ACR=2 \
             salud-familiar-pilot python -c 'from pilot import app; assert any(route.path == "/api/v1/expedientes/{patient_id}" for route in app.routes)'
+      - name: Verificar readiness integrado con PostgreSQL
+        run: |
+          docker run --rm --network host \
+            -e SALUD_PILOT_HOSTS=127.0.0.1 \
+            -e SALUD_INTEGRATED_PILOT=1 \
+            -e SALUD_RECORDS_DSN=postgresql://postgres:pilot-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres \
+            -e SALUD_OIDC_ISSUER=https://identidad.example.invalid/realms/piloto \
+            -e SALUD_OIDC_MFA_ACR=2 \
+            salud-familiar-pilot python -c '
+          import os
+          from pilot import readiness
+          from apps.api.migrate_records import migrate
+          
+          assert readiness().status_code == 503
+          migrate(os.environ["SALUD_RECORDS_DSN"])
+          assert readiness().status_code == 200
+          '
