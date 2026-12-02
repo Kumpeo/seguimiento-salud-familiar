@@ -29,6 +29,7 @@ jobs:
           assert client["redirectUris"] == [origin + "/"]
           client["webOrigins"] = local_client["webOrigins"]
           client["redirectUris"] = local_client["redirectUris"]
-          remote["sslRequired"] = local["sslRequired"]
+          for realm in (remote, local):
+              realm.pop("sslRequired", None)
           assert remote == local
           PY
