@@ -1,6 +1,10 @@
 # Seguimiento de Salud Familiar
 
-Base de desarrollo local F0, historia US-001. La aplicación muestra el estado de conexión de la interfaz React con FastAPI. PostgreSQL está definido para desarrollo en Compose. El contrato disponible es `GET /api/v1/health`, con respuesta `{"status":"ok","environment":"local"}`.
+Aplicación para registrar y consultar el historial de salud familiar. La rama `piloto-northflank` reúne el piloto integrado para pruebas con datos ficticios.
+
+- [Piloto integrado local](docs/piloto-local-integrado.md). Arranque con PostgreSQL y Keycloak, cuentas ficticias y prueba de acceso por familia.
+- [Piloto remoto en Render y Neon](docs/piloto-northflank.md). Activación del modo integrado y pasos de aceptación remota.
+- [Evidencia de la carga sintética](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/46910010160). Cuatro expedientes y cuatro encuentros en PostgreSQL temporal, con rechazo de una carga repetida.
 
 ## Ejecutar en Windows
 
