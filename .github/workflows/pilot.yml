@@ -23,6 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f Dockerfile.pilot -t salud-familiar-pilot .
+      - name: Verificar que React incorpora el emisor OIDC del piloto
+        run: |
+          issuer=https://identidad.example.invalid/realms/salud-familiar-piloto
+          docker build -f Dockerfile.pilot --build-arg "VITE_SALUD_OIDC_ISSUER=$issuer" -t salud-familiar-pilot-oidc .
+          docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "$issuer" /app/web/assets
+
       - name: Verificar la interfaz y la API
         run: |
           set -euo pipefail
