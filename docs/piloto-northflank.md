@@ -32,9 +32,16 @@ Alcance F0: demostración técnica con datos ficticios. La incorporación de dat
 ## Activar el piloto integrado con expedientes ficticios
 
 1. Preparar una base Neon dedicada `salud_pilot_synthetic`. Inyectar el DSN con `sslmode=verify-full` mediante un canal seguro como `SALUD_RECORDS_DSN`. Confirmar el host exacto en `SALUD_SYNTHETIC_NEON_HOST`.
-2. Generar el realm mediante `python infra/identity/render_pilot_realm.py` e importarlo en la instancia Keycloak del piloto con HTTPS. Asignar contraseñas temporales a las cuentas ficticias y obtener sus identificadores OIDC para `SALUD_LOCAL_SUBJECT_A` y `SALUD_LOCAL_SUBJECT_B`.
+2. Arrancar el servicio separado de Keycloak según la configuración indicada abajo. La imagen ya incluye el realm ficticio. Asignar contraseñas temporales a las cuentas ficticias y obtener sus identificadores OIDC para `SALUD_LOCAL_SUBJECT_A` y `SALUD_LOCAL_SUBJECT_B`.
 3. Ejecutar `python -m infra.local.seed --neon` con esas variables desde un entorno autorizado. Carga cuatro expedientes ficticios y sus encuentros. El comando no forma parte del arranque de Render.
 4. Configurar `SALUD_INTEGRATED_PILOT=1`, `SALUD_RECORDS_DSN`, `SALUD_OIDC_ISSUER` y `SALUD_OIDC_MFA_ACR=2` en el servicio. Proporcionar el mismo emisor como argumento de compilación `VITE_SALUD_OIDC_ISSUER`. El emisor incluye `/realms/salud-familiar-piloto`. Construir y desplegar el commit de la rama verificado en CI.
 5. Confirmar HTTP 200 en `/api/v1/ready`. En modo integrado comprueba acceso de lectura a la tabla de expedientes. Iniciar sesión con una cuenta ficticia y completar MFA. Confirmar acceso al adulto y al menor de esa familia e indisponibilidad del expediente de la otra familia.
 
 Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Esta verificación cubre expedientes y acceso. La verificación remota de adjuntos requiere almacenamiento privado y antivirus operativos.
+
+### Servicio de identidad del piloto
+
+- Construir desde la raíz con `docker build -f infra/identity/Dockerfile.render .`.
+- Configurar `KC_HOSTNAME` con la URL HTTPS de identidad y `KC_DB_URL`, `KC_DB_USERNAME` y `KC_DB_PASSWORD` para un PostgreSQL dedicado a Keycloak. Cargar los secretos desde el panel del proveedor.
+- Si el proxy termina TLS, habilitar `KC_HTTP_ENABLED=true` solo detrás del proxy. Configurar `KC_PROXY_HEADERS` según los encabezados que el proxy sobrescribe y limitar los proxies de confianza. Restringir el acceso administrativo. Consultar [la guía de proxy de Keycloak](https://www.keycloak.org/server/reverseproxy.html).
+- Verificar `/realms/salud-familiar-piloto/.well-known/openid-configuration` y comprobar que el campo `issuer` coincide exactamente con el emisor que usan la API y el frontend. El arranque y este contrato se comprobaron con PostgreSQL temporal en [CI](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/46874725972).
