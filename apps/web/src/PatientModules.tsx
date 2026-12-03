@@ -345,6 +345,23 @@ function Documents({ props }: { props: Props }) {
     finally { setBusy(false) }
   }
 
+  async function confirmOcr(event: FormEvent) {
+    event.preventDefault()
+    if (!preview || busy || !preview.text.trim()) return
+    setBusy(true)
+    setStatus('Guardando revisión…')
+    try {
+      await request(url + '/' + encodeURIComponent(preview.id) + '/ocr/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: preview.text }),
+      })
+      setPreview(null)
+      setStatus('Revisión guardada.')
+    } catch (error) { setStatus(errorText(error)) }
+    finally { setBusy(false) }
+  }
+
   return <section className="module-card" aria-label="Documentos">
     <h3>Documentos</h3>
     <button type="button" disabled={busy} onClick={load}>Consultar documentos</button>
@@ -367,8 +384,15 @@ function Documents({ props }: { props: Props }) {
     {preview && <section aria-label="Vista previa de OCR">
       <h4>Texto provisional</h4>
       <p>Documento de origen {preview.id}</p>
-      <pre>{preview.text}</pre>
-      <button type="button" onClick={() => setPreview(null)}>Cerrar vista previa</button>
+      <form onSubmit={confirmOcr}>
+        <label htmlFor="ocr-review">Texto para revisar</label>
+        <textarea id="ocr-review" value={preview.text} required maxLength={20000}
+          disabled={busy} onChange={event => setPreview({ ...preview, text: event.target.value })} />
+        <button type="submit" disabled={busy || !preview.text.trim() || preview.text.length > 20000}>
+          Confirmar y guardar revisión
+        </button>
+        <button type="button" disabled={busy} onClick={() => setPreview(null)}>Cerrar vista previa</button>
+      </form>
     </section>}
   </section>
 }
