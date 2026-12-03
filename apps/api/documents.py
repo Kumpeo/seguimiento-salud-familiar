@@ -9,11 +9,12 @@ from uuid import UUID, uuid4
 import psycopg
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from .access_policy import Action, allows
+from .document_ocr import extract_image_text
 from .document_repository import DocumentMetadata, get_original, insert_document, list_documents
 from .document_staging import DocumentTooLarge, EmptyDocument
 from .document_storage import PrivateDocumentStorage, RejectedDocument
@@ -40,6 +41,7 @@ def document_router(
     lookup: Callable[[str, str], RecordAccess | None],
     storage: PrivateDocumentStorage | None = None,
     validator: Callable = validate_document,
+    enable_ocr: bool = False,
 ) -> APIRouter:
     router = APIRouter()
     bearer = HTTPBearer(auto_error=False)
@@ -189,5 +191,26 @@ def document_router(
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+    if enable_ocr:
+        @router.post("/api/v1/expedientes/{patient_id}/documentos/{document_id}/ocr/preview")
+        def preview_ocr(
+            patient_id: str,
+            document_id: UUID,
+            credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+        ):
+            content, mime = read_verified_original(patient_id, document_id, credentials)
+            if mime not in {"image/png", "image/jpeg"}:
+                raise HTTPException(415, "OCR disponible para imágenes PNG o JPEG")
+            try:
+                text = extract_image_text(content)
+            except ValueError:
+                raise HTTPException(422, "Imagen fuera de los límites de OCR") from None
+            except RuntimeError:
+                raise HTTPException(503, "Extracción de texto no disponible") from None
+            return JSONResponse(
+                {"source_id": str(document_id), "text": text, "status": "provisional"},
+                headers={"Cache-Control": "no-store"},
+            )
 
     return router
