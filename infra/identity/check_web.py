@@ -103,6 +103,11 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                         "SELECT reviewed_text FROM document_ocr_reviews WHERE document_id = %s", (document_id,),
                     ).fetchall() == [("Consulta ficticia corregida",)]
 
+                documents.get_by_role("button", name="Ver revisión guardada").click()
+                saved_review = documents.get_by_role("region", name="Revisión OCR guardada")
+                expect(saved_review.get_by_text("Consulta ficticia corregida", exact=True)).to_be_visible()
+                expect(saved_review.get_by_text(f"Documento de origen {document_id}", exact=True)).to_be_visible()
+
                 nav.get_by_role("button", name="Exámenes").click()
                 results = page.get_by_role("region", name="Resultados independientes")
                 results.get_by_role("button", name="Consultar registros").click()
