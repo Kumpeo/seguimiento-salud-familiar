@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
@@ -269,6 +271,8 @@ function Documents({ props }: { props: Props }) {
   const [originalDate, setOriginalDate] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<{ id: string; text: string } | null>(null)
+  const ocrEnabled = import.meta.env.VITE_SALUD_SYNTHETIC_OCR === '1'
   const inputRef = useRef<HTMLInputElement>(null)
   const request = useRequest(props)
   const url = recordUrl(props, 'documentos')
@@ -280,6 +284,7 @@ function Documents({ props }: { props: Props }) {
 
   async function load() {
     setRows([])
+    setPreview(null)
     setBusy(true)
     try {
       const list = await rowsFrom(await request(url + '?limit=100'))
@@ -324,6 +329,22 @@ function Documents({ props }: { props: Props }) {
     finally { setBusy(false) }
   }
 
+  async function previewOcr(row: Row) {
+    setPreview(null)
+    setBusy(true)
+    setStatus('Extrayendo texto…')
+    try {
+      const response = await request(url + '/' + encodeURIComponent(row.id) + '/ocr/preview', { method: 'POST' })
+      const data = await response.json()
+      if (data?.source_id !== row.id || data?.status !== 'provisional' || typeof data?.text !== 'string') {
+        throw new Error('Respuesta no válida')
+      }
+      setPreview({ id: row.id, text: data.text })
+      setStatus(data.text ? 'Texto listo para revisar.' : 'No se reconoció texto.')
+    } catch (error) { setStatus(errorText(error)) }
+    finally { setBusy(false) }
+  }
+
   return <section className="module-card" aria-label="Documentos">
     <h3>Documentos</h3>
     <button type="button" disabled={busy} onClick={load}>Consultar documentos</button>
@@ -338,7 +359,17 @@ function Documents({ props }: { props: Props }) {
     </form>
     <p role="status">{status}</p>
     <RecordList rows={rows} fields={fields} action={row =>
-      <button type="button" disabled={busy} onClick={() => download(row)}>Descargar archivo</button>} />
+      <>
+        <button type="button" disabled={busy} onClick={() => download(row)}>Descargar archivo</button>
+        {ocrEnabled && (row.mime === 'image/png' || row.mime === 'image/jpeg') &&
+          <button type="button" disabled={busy} onClick={() => previewOcr(row)}>Extraer texto</button>}
+      </>} />
+    {preview && <section aria-label="Vista previa de OCR">
+      <h4>Texto provisional</h4>
+      <p>Documento de origen {preview.id}</p>
+      <pre>{preview.text}</pre>
+      <button type="button" onClick={() => setPreview(null)}>Cerrar vista previa</button>
+    </section>}
   </section>
 }
 
