@@ -67,7 +67,7 @@ jobs:
           migrate(os.environ["SALUD_RECORDS_DSN"])
           assert readiness().status_code == 200
           '
-      - name: Verificar carga ficticia en PostgreSQL temporal
+      - name: Verificar carga ficticia y revisión OCR en PostgreSQL temporal
         run: |
           docker run --rm --network host \
             --mount "type=bind,source=$PWD/infra/local,target=/app/infra/local,readonly" \
@@ -75,6 +75,14 @@ jobs:
             salud-familiar-pilot python -c '
           import os
           import psycopg
+          from uuid import uuid4
+
+          from fastapi.security import HTTPAuthorizationCredentials
+
+          from apps.api.access_policy import Patient
+          from apps.api.document_repository import DocumentMetadata, insert_document
+          from apps.api.documents import OcrReviewInput, document_router
+          from apps.api.records import RecordAccess
           from infra.local.seed import seed_synthetic
 
           dsn = os.environ["SALUD_RECORDS_DSN"]
@@ -88,4 +96,27 @@ jobs:
           with psycopg.connect(dsn) as conn:
               assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
               assert conn.execute("SELECT count(*) FROM encounters").fetchone() == (4,)
+              patient = Patient("adulto-ficticio-a", "familia-ficticia-a", False, "subject-a")
+              doc_id = uuid4()
+              insert_document(conn, patient.id, uuid4().hex, DocumentMetadata(
+                  doc_id, "a" * 64, "image/png", 20, "ficticio", None,
+              ))
+
+          access = RecordAccess(patient.family_id, patient)
+          router = document_router(dsn, lambda value: value, lambda *_: access, enable_ocr=True)
+          endpoint = next(route.endpoint for route in router.routes if route.path.endswith("/ocr/reviews"))
+          response = endpoint(
+              patient.id, doc_id, OcrReviewInput(text="Consulta ficticia revisada"),
+              HTTPAuthorizationCredentials(scheme="Bearer", credentials="subject-a"),
+          )
+          assert response.status_code == 201
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute(
+                  "SELECT reviewed_by, reviewed_text FROM document_ocr_reviews WHERE document_id = %s",
+                  (doc_id,),
+              ).fetchall() == [("subject-a", "Consulta ficticia revisada")]
+              assert conn.execute(
+                  "SELECT actor_subject, action, outcome FROM resource_audit WHERE resource_id = %s",
+                  (doc_id,),
+              ).fetchall() == [("subject-a", "create", "allowed")]
           '
