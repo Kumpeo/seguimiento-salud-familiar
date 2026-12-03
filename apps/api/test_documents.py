@@ -1,4 +1,7 @@
 from datetime import date
+from hashlib import sha256
+from io import BytesIO
+from uuid import UUID
 from unittest.mock import Mock
 
 import pytest
@@ -55,3 +58,48 @@ def test_document_list_requires_permission_and_audit(monkeypatch, token, audit_f
         assert "storage_key" not in response.json()[0]
     else:
         list_rows.assert_not_called()
+
+
+@pytest.mark.parametrize(("enabled", "token", "status"), [
+    (False, "titular", 404),
+    (True, None, 401),
+    (True, "otro", 404),
+    (True, "titular", 200),
+])
+def test_ocr_preview_requires_opt_in_and_document_access(monkeypatch, enabled, token, status):
+    content = b"imagen ficticia"
+    document_id = UUID("e1afa830-70e1-4eaa-af56-c437af6c516a")
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    monkeypatch.setattr(documents.psycopg, "connect", Mock(return_value=connection))
+    audit = Mock()
+    monkeypatch.setattr(documents, "insert_resource_audit", audit)
+    original = Mock(return_value=(str(document_id), "image/png", len(content), sha256(content).hexdigest()))
+    monkeypatch.setattr(documents, "get_original", original)
+    extract = Mock(return_value="Consulta ficticia")
+    monkeypatch.setattr(documents, "extract_image_text", extract)
+    storage = Mock(max_bytes=1024)
+    storage.open_document.return_value = BytesIO(content)
+    patient = Patient("paciente-ficticio", "familia-ficticia", False, "titular")
+    access = RecordAccess(patient.family_id, patient)
+    app = FastAPI()
+    app.include_router(document_router(
+        "ficticio", lambda value: value, lambda *_: access, storage=storage, enable_ocr=enabled,
+    ))
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = TestClient(app).post(
+        f"/api/v1/expedientes/{patient.id}/documentos/{document_id}/ocr/preview", headers=headers,
+    )
+
+    assert response.status_code == status
+    if status == 200:
+        extract.assert_called_once_with(content)
+        assert audit.call_args.kwargs["resource_id"] == document_id
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json() == {
+            "source_id": str(document_id), "status": "provisional", "text": "Consulta ficticia",
+        }
+    else:
+        original.assert_not_called()
+        extract.assert_not_called()
