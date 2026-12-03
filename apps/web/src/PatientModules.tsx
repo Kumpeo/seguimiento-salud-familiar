@@ -272,6 +272,7 @@ function Documents({ props }: { props: Props }) {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<{ id: string; text: string } | null>(null)
+  const [saved, setSaved] = useState<{ id: string; text: string } | null>(null)
   const ocrEnabled = import.meta.env.VITE_SALUD_SYNTHETIC_OCR === '1'
   const inputRef = useRef<HTMLInputElement>(null)
   const request = useRequest(props)
@@ -285,6 +286,7 @@ function Documents({ props }: { props: Props }) {
   async function load() {
     setRows([])
     setPreview(null)
+    setSaved(null)
     setBusy(true)
     try {
       const list = await rowsFrom(await request(url + '?limit=100'))
@@ -331,6 +333,7 @@ function Documents({ props }: { props: Props }) {
 
   async function previewOcr(row: Row) {
     setPreview(null)
+    setSaved(null)
     setBusy(true)
     setStatus('Extrayendo texto…')
     try {
@@ -341,6 +344,20 @@ function Documents({ props }: { props: Props }) {
       }
       setPreview({ id: row.id, text: data.text })
       setStatus(data.text ? 'Texto listo para revisar.' : 'No se reconoció texto.')
+    } catch (error) { setStatus(errorText(error)) }
+    finally { setBusy(false) }
+  }
+
+  async function loadOcrReview(row: Row) {
+    setSaved(null)
+    setBusy(true)
+    setStatus('Consultando revisión…')
+    try {
+      const response = await request(url + '/' + encodeURIComponent(row.id) + '/ocr/reviews/latest')
+      const data = await response.json()
+      if (data?.source_id !== row.id || typeof data?.text !== 'string') throw new Error('Respuesta no válida')
+      setSaved({ id: row.id, text: data.text })
+      setStatus('Revisión cargada.')
     } catch (error) { setStatus(errorText(error)) }
     finally { setBusy(false) }
   }
@@ -379,8 +396,17 @@ function Documents({ props }: { props: Props }) {
       <>
         <button type="button" disabled={busy} onClick={() => download(row)}>Descargar archivo</button>
         {ocrEnabled && (row.mime === 'image/png' || row.mime === 'image/jpeg') &&
-          <button type="button" disabled={busy} onClick={() => previewOcr(row)}>Extraer texto</button>}
+          <>
+            <button type="button" disabled={busy} onClick={() => previewOcr(row)}>Extraer texto</button>
+            <button type="button" disabled={busy} onClick={() => loadOcrReview(row)}>Ver revisión guardada</button>
+          </>}
       </>} />
+    {saved && <section aria-label="Revisión OCR guardada">
+      <h4>Revisión guardada</h4>
+      <p>Documento de origen {saved.id}</p>
+      <pre>{saved.text}</pre>
+      <button type="button" onClick={() => setSaved(null)}>Cerrar revisión</button>
+    </section>}
     {preview && <section aria-label="Vista previa de OCR">
       <h4>Texto provisional</h4>
       <p>Documento de origen {preview.id}</p>
