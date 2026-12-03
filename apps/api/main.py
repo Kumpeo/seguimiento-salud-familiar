@@ -53,7 +53,10 @@ def create_pilot_app():
     storage = PrivateDocumentStorage(
         Path(document_dir), max_bytes=int(environ.get("SALUD_DOCUMENT_MAX_BYTES", "10485760"))
     ) if document_dir else None
-    pilot.include_router(document_router(dsn, verifier, partial(lookup_record, dsn), storage=storage))
+    pilot.include_router(document_router(
+        dsn, verifier, partial(lookup_record, dsn), storage=storage,
+        enable_ocr=environ.get("SALUD_SYNTHETIC_OCR") == "1",
+    ))
     pilot.include_router(observation_router(dsn, verifier, partial(lookup_record, dsn)))
     pilot.include_router(report_router(dsn, verifier, partial(lookup_record, dsn)))
     pilot.include_router(clinical_router(dsn, verifier, partial(lookup_record, dsn)))
