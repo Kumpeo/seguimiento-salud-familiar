@@ -217,6 +217,41 @@ def document_router(
                 headers={"Cache-Control": "no-store"},
             )
 
+        @router.get("/api/v1/expedientes/{patient_id}/documentos/{document_id}/ocr/reviews/latest")
+        def read_ocr_review(
+            patient_id: str,
+            document_id: UUID,
+            credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+        ):
+            subject, authorized_id = authorize(patient_id, credentials, Action.DOCUMENT, "read")
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                review = conn.execute(
+                    """
+                    SELECT r.id, r.reviewed_at, r.reviewed_text
+                    FROM document_ocr_reviews AS r
+                    JOIN documents AS d ON d.id = r.document_id
+                    WHERE d.patient_id = %s AND d.id = %s
+                    ORDER BY r.reviewed_at DESC, r.id
+                    LIMIT 1
+                    """,
+                    (authorized_id, document_id),
+                ).fetchone()
+                insert_resource_audit(
+                    conn, subject=subject, patient_id=authorized_id, resource_type="document",
+                    resource_id=document_id if review else None, action="read",
+                    outcome=ReadOutcome.ALLOWED if review else ReadOutcome.DENIED,
+                )
+            if review is None:
+                raise HTTPException(404, "Revisión no disponible")
+            review_id, reviewed_at, reviewed_text = review
+            return JSONResponse(
+                {
+                    "id": str(review_id), "source_id": str(document_id),
+                    "reviewed_at": reviewed_at.isoformat(), "text": reviewed_text,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
         @router.post("/api/v1/expedientes/{patient_id}/documentos/{document_id}/ocr/reviews", status_code=201)
         def confirm_ocr_review(
             patient_id: str,
