@@ -10,7 +10,7 @@ import psycopg
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from .access_policy import Action, allows
@@ -33,6 +33,10 @@ class DocumentSummary(BaseModel):
     source: str
     document_date: date | None
     verification: str
+
+
+class OcrReviewInput(BaseModel):
+    text: str = Field(min_length=1, max_length=20000)
 
 
 def document_router(
@@ -211,6 +215,41 @@ def document_router(
             return JSONResponse(
                 {"source_id": str(document_id), "text": text, "status": "provisional"},
                 headers={"Cache-Control": "no-store"},
+            )
+
+        @router.post("/api/v1/expedientes/{patient_id}/documentos/{document_id}/ocr/reviews", status_code=201)
+        def confirm_ocr_review(
+            patient_id: str,
+            document_id: UUID,
+            review: OcrReviewInput,
+            credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+        ):
+            authorize(patient_id, credentials, Action.DOCUMENT, "create")
+            subject, authorized_id = authorize(patient_id, credentials, Action.WRITE, "create")
+            reviewed_text = review.text.strip()
+            if not reviewed_text or "\x00" in reviewed_text:
+                raise HTTPException(422, "El texto revisado debe ser válido")
+            review_id = uuid4()
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                inserted = conn.execute(
+                    """
+                    INSERT INTO document_ocr_reviews (id, document_id, reviewed_by, reviewed_text)
+                    SELECT %s, id, %s, %s FROM documents
+                    WHERE id = %s AND patient_id = %s AND mime IN ('image/png', 'image/jpeg')
+                    RETURNING reviewed_at
+                    """,
+                    (review_id, subject, reviewed_text, document_id, authorized_id),
+                ).fetchone()
+                insert_resource_audit(
+                    conn, subject=subject, patient_id=authorized_id, resource_type="document",
+                    resource_id=document_id if inserted else None, action="create",
+                    outcome=ReadOutcome.ALLOWED if inserted else ReadOutcome.DENIED,
+                )
+            if inserted is None:
+                raise HTTPException(404, "Expediente o documento no disponible")
+            return JSONResponse(
+                {"id": str(review_id), "source_id": str(document_id), "reviewed_at": inserted[0].isoformat()},
+                status_code=201, headers={"Cache-Control": "no-store"},
             )
 
     return router
