@@ -145,3 +145,49 @@ def test_ocr_review_uses_authorized_document_and_audits(monkeypatch, token, exis
         assert response.json()["reviewed_at"] == reviewed_at.isoformat()
         assert response.json()["source_id"] == str(document_id)
         assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(("token", "has_review", "status"), [
+    (None, True, 401),
+    ("otro", True, 404),
+    ("titular", False, 404),
+    ("titular", True, 200),
+])
+def test_ocr_latest_review_requires_document_access(monkeypatch, token, has_review, status):
+    document_id = UUID("e1afa830-70e1-4eaa-af56-c437af6c516a")
+    review_id = UUID("80862c6b-4233-4831-8f24-b5bb68d85e9d")
+    reviewed_at = datetime(2026, 1, 1, tzinfo=UTC)
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    connection.execute.return_value.fetchone.return_value = (
+        (review_id, reviewed_at, "Consulta ficticia") if has_review else None
+    )
+    monkeypatch.setattr(documents.psycopg, "connect", Mock(return_value=connection))
+    audit = Mock()
+    monkeypatch.setattr(documents, "insert_resource_audit", audit)
+    patient = Patient("paciente-ficticio", "familia-ficticia", False, "titular")
+    app = FastAPI()
+    app.include_router(document_router(
+        "ficticio", lambda value: value, lambda *_: RecordAccess(patient.family_id, patient),
+        enable_ocr=True,
+    ))
+
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = TestClient(app).get(
+        f"/api/v1/expedientes/{patient.id}/documentos/{document_id}/ocr/reviews/latest", headers=headers,
+    )
+
+    assert response.status_code == status
+    audit.assert_called_once()
+    assert audit.call_args.kwargs["resource_id"] == (document_id if status == 200 else None)
+    if token == "titular":
+        assert connection.execute.call_args.args[1] == (patient.id, document_id)
+    else:
+        connection.execute.assert_not_called()
+    if status == 200:
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json() == {
+            "id": str(review_id), "source_id": str(document_id),
+            "reviewed_at": reviewed_at.isoformat(), "text": "Consulta ficticia",
+        }
