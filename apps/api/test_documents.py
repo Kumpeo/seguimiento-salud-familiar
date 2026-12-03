@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from io import BytesIO
 from uuid import UUID
@@ -103,3 +103,45 @@ def test_ocr_preview_requires_opt_in_and_document_access(monkeypatch, enabled, t
     else:
         original.assert_not_called()
         extract.assert_not_called()
+
+
+@pytest.mark.parametrize(("token", "exists", "status"), [
+    ("otro", True, 404),
+    ("titular", False, 404),
+    ("titular", True, 201),
+])
+def test_ocr_review_uses_authorized_document_and_audits(monkeypatch, token, exists, status):
+    document_id = UUID("e1afa830-70e1-4eaa-af56-c437af6c516a")
+    reviewed_at = datetime(2026, 1, 1, tzinfo=UTC)
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    connection.execute.return_value.fetchone.return_value = (reviewed_at,) if exists else None
+    monkeypatch.setattr(documents.psycopg, "connect", Mock(return_value=connection))
+    audit = Mock()
+    monkeypatch.setattr(documents, "insert_resource_audit", audit)
+    patient = Patient("paciente-ficticio", "familia-ficticia", False, "titular")
+    access = RecordAccess(patient.family_id, patient)
+    app = FastAPI()
+    app.include_router(document_router("ficticio", lambda value: value, lambda *_: access, enable_ocr=True))
+
+    response = TestClient(app).post(
+        f"/api/v1/expedientes/{patient.id}/documentos/{document_id}/ocr/reviews",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"text": " Consulta ficticia corregida "},
+    )
+
+    assert response.status_code == status
+    audit.assert_called_once()
+    assert audit.call_args.args == (connection,)
+    assert audit.call_args.kwargs["outcome"] == ("allowed" if status == 201 else "denied")
+    if token == "otro":
+        connection.execute.assert_not_called()
+    else:
+        assert connection.execute.call_args.args[1][1:] == (
+            token, "Consulta ficticia corregida", document_id, patient.id,
+        )
+    if status == 201:
+        assert response.json()["reviewed_at"] == reviewed_at.isoformat()
+        assert response.json()["source_id"] == str(document_id)
+        assert response.headers["Cache-Control"] == "no-store"
