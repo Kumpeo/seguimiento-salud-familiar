@@ -6,7 +6,13 @@ import sys
 import time
 from pathlib import Path
 
+from uuid import uuid4
+
 import httpx
+import psycopg
+
+from apps.api.document_repository import DocumentMetadata, insert_document
+from apps.api.document_storage import PrivateDocumentStorage
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -70,6 +76,32 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 with page.expect_download(timeout=20000) as original_download:
                     documents.get_by_role("button", name="Descargar archivo").click()
                 assert Path(original_download.value.path()).read_bytes() == originals[0].read_bytes()
+
+                image = Path(os.environ["SALUD_CI_OCR_IMAGE"])
+                storage = PrivateDocumentStorage(originals[0].parent, max_bytes=1048576)
+                document_id = uuid4()
+                dsn = os.environ["SALUD_RECORDS_DSN"]
+                with image.open("rb") as source:
+                    with storage.put_validated(source, lambda _: True) as (key, size, digest):
+                        with psycopg.connect(dsn) as connection:
+                            insert_document(connection, "0-sin-permiso", key.hex, DocumentMetadata(
+                                document_id, digest, "image/png", size, "ficticio", None,
+                            ))
+                documents.get_by_role("button", name="Consultar documentos").click()
+                documents.get_by_role("button", name="Extraer texto").click()
+                review = documents.get_by_label("Texto para revisar")
+                expect(review).to_have_value("Consulta ficticia", timeout=20000)
+                with psycopg.connect(dsn) as connection:
+                    assert connection.execute(
+                        "SELECT count(*) FROM document_ocr_reviews WHERE document_id = %s", (document_id,),
+                    ).fetchone() == (0,)
+                review.fill("Consulta ficticia corregida")
+                documents.get_by_role("button", name="Confirmar y guardar revisión").click()
+                expect(documents.get_by_text("Revisión guardada.", exact=True)).to_be_visible()
+                with psycopg.connect(dsn) as connection:
+                    assert connection.execute(
+                        "SELECT reviewed_text FROM document_ocr_reviews WHERE document_id = %s", (document_id,),
+                    ).fetchall() == [("Consulta ficticia corregida",)]
 
                 nav.get_by_role("button", name="Exámenes").click()
                 results = page.get_by_role("region", name="Resultados independientes")

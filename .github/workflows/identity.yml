@@ -29,6 +29,8 @@ jobs:
       - run: npm --prefix apps/web install --no-audit --no-fund
       - name: Preparar navegador de pruebas
         run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr-spa imagemagick fonts-dejavu-core
           command -v file >/dev/null
           python -m pip install -r apps/api/requirements-dev.txt playwright==1.58.0
           python -c 'import reportlab'
@@ -40,6 +42,8 @@ jobs:
       - name: Arrancar Keycloak y verificar el realm importado
         env:
           SALUD_RECORDS_CI_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+          SALUD_SYNTHETIC_OCR: '1'
+          VITE_SALUD_SYNTHETIC_OCR: '1'
           SALUD_CI_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
@@ -58,4 +62,6 @@ jobs:
           for user in adulto-a adulto-b; do
             kc set-password -r salud-familiar-piloto --username "$user" --new-password "$SALUD_CI_INITIAL_PASSWORD" --temporary
           done
+          export SALUD_CI_OCR_IMAGE="$RUNNER_TEMP/consulta-ficticia.png"
+          convert -size 900x160 xc:white -fill black -font DejaVu-Sans -pointsize 46 -gravity center -annotate 0 'Consulta ficticia' "$SALUD_CI_OCR_IMAGE"
           python -m infra.identity.check_mfa
