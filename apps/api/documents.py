@@ -137,12 +137,11 @@ def document_router(
             x_document_source.strip(), x_document_date,
         )
 
-    @router.get("/api/v1/expedientes/{patient_id}/documentos/{document_id}/descarga")
-    def download_document(
+    def read_verified_original(
         patient_id: str,
         document_id: UUID,
-        credentials: HTTPAuthorizationCredentials | None = Security(bearer),
-    ):
+        credentials: HTTPAuthorizationCredentials | None,
+    ) -> tuple[bytes, str]:
         subject, authorized_id = authorize(patient_id, credentials, Action.DOCUMENT, "read")
         if storage is None:
             raise HTTPException(503, "Almacenamiento documental no configurado")
@@ -169,6 +168,16 @@ def document_router(
                 conn, subject=subject, patient_id=authorized_id, resource_type="document",
                 resource_id=document_id, action="read", outcome=ReadOutcome.ALLOWED,
             )
+        return content, mime
+
+    @router.get("/api/v1/expedientes/{patient_id}/documentos/{document_id}/descarga")
+    def download_document(
+        patient_id: str,
+        document_id: UUID,
+        credentials: HTTPAuthorizationCredentials | None = Security(bearer),
+    ):
+        content, mime = read_verified_original(patient_id, document_id, credentials)
+        size = len(content)
         extension = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}[mime]
         return StreamingResponse(
             (content[offset:offset + 65536] for offset in range(0, size, 65536)),
