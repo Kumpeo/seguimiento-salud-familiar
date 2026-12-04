@@ -43,7 +43,9 @@ Registrar el SHA desplegado, los resultados y los pendientes sin volcar identifi
 
 ### Servicio de identidad del piloto
 
-- Construir desde la raíz con `docker build -f infra/identity/Dockerfile.render .`.
+- Crear un Web Service separado para Keycloak. Usar la rama `piloto-northflank`, el contexto en la raíz y el Dockerfile `infra/identity/Dockerfile.render`. La compilación equivalente es `docker build -f infra/identity/Dockerfile.render .`.
+- En **Settings → Health Checks** de ese servicio, usar `/realms/salud-familiar-piloto/.well-known/openid-configuration`. Así Render comprueba que el realm importado responde antes de dirigir tráfico.
 - Configurar `KC_HOSTNAME` con la URL HTTPS de identidad y `KC_DB_URL`, `KC_DB_USERNAME` y `KC_DB_PASSWORD` para un PostgreSQL dedicado a Keycloak. Cargar los secretos desde el panel del proveedor.
 - Si el proxy termina TLS, habilitar `KC_HTTP_ENABLED=true` solo detrás del proxy. Configurar `KC_PROXY_HEADERS` según los encabezados que el proxy sobrescribe y limitar los proxies de confianza. Restringir el acceso administrativo. Consultar [la guía de proxy de Keycloak](https://www.keycloak.org/server/reverseproxy.html).
+- Para el primer arranque con la base de identidad vacía, definir `KC_BOOTSTRAP_ADMIN_USERNAME` y `KC_BOOTSTRAP_ADMIN_PASSWORD` en el entorno de ese servicio. Usar la cuenta temporal para preparar las cuentas ficticias desde un canal administrativo restringido. Al terminar, eliminar la cuenta temporal y retirar las variables de arranque. Si se requiere conservar acceso administrativo, comprobar primero una cuenta administrativa de reemplazo. [Administración inicial de Keycloak](https://www.keycloak.org/server/bootstrap-admin-recovery).
 - Verificar `/realms/salud-familiar-piloto/.well-known/openid-configuration` y comprobar que el campo `issuer` coincide exactamente con el emisor que usan la API y el frontend. El arranque y este contrato se comprobaron con PostgreSQL temporal en [CI](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/46874725972).
