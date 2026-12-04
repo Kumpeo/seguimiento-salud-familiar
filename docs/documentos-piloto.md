@@ -3,6 +3,7 @@
 RF-05, SG-06, SG-07, SG-12: habilitar almacenamiento privado solo en el entorno sintético.
 
 - `SALUD_DOCUMENT_STORAGE_DIR`: directorio existente, privado y fuera de la raíz web. Debe estar en un volumen cifrado y accesible exclusivamente al proceso de API.
+- `SALUD_CLAMAV_DATABASE_DIR`: ruta opcional a firmas oficiales actualizadas y legibles por la API. Montar el directorio en modo de solo lectura para la API y actualizar las firmas mediante un proceso separado. Si se omite, ClamAV usa su directorio predeterminado.
 - `SALUD_DOCUMENT_MAX_BYTES`: límite de archivo (predeterminado 10485760 bytes). Configurar también el límite del proxy.
 - El entorno de ejecución debe proveer `file` (libmagic) y `clamscan` con firmas vigentes. Se exigen firmas oficiales de máximo siete días. Se rechazan documentos cifrados y análisis que exceden los límites, además de herramientas ausentes, errores y tiempos agotados. Queda pendiente instalar/verificar estas dependencias en el servicio remoto de pruebas y verificar el volumen cifrado.
 
