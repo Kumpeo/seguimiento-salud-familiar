@@ -37,7 +37,7 @@ Alcance F0: demostración técnica con datos ficticios. La incorporación de dat
 4. Configurar `SALUD_INTEGRATED_PILOT=1`, `SALUD_RECORDS_DSN`, `SALUD_OIDC_ISSUER` y `SALUD_OIDC_MFA_ACR=2` en el servicio. Proporcionar el mismo emisor como argumento de compilación `VITE_SALUD_OIDC_ISSUER`. El emisor incluye `/realms/salud-familiar-piloto`. Construir y desplegar el commit de la rama verificado en CI.
 5. Confirmar HTTP 200 en `/api/v1/ready`. En modo integrado comprueba acceso de lectura a la tabla de expedientes. Iniciar sesión con una cuenta ficticia y completar MFA. Confirmar acceso al adulto y al menor de esa familia e indisponibilidad del expediente de la otra familia.
 
-Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Esta verificación cubre expedientes y acceso. La verificación remota de adjuntos requiere almacenamiento privado y antivirus operativos.
+Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Esta verificación cubre expedientes y acceso. Para verificar adjuntos y OCR, sigue el [ensayo documental](documentos-piloto.md#ensayo-de-ocr-con-revisión-humana) con almacenamiento privado y firmas vigentes. Registra por separado qué resultados se obtuvieron en Render y cuáles se verificaron en CI.
 
 ### Servicio de identidad del piloto
 
