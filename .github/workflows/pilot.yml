@@ -23,6 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f Dockerfile.pilot -t salud-familiar-pilot .
+      - name: Comprobar herramientas de validación documental
+        run: |
+          docker run --rm --network none salud-familiar-pilot file --version
+          docker run --rm --network none salud-familiar-pilot clamscan --version
       - name: Verificar que React incorpora el emisor OIDC del piloto
         run: |
           issuer=https://identidad.example.invalid/realms/salud-familiar-piloto
