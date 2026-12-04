@@ -27,8 +27,9 @@ jobs:
           python - <<'PY'
           from io import BytesIO
           from os import environ
+          from tempfile import TemporaryDirectory
           from reportlab.pdfgen import canvas
-          from apps.api.document_validation import validate_document
+          from apps.api.document_validation import DocumentValidationUnavailable, validate_document
 
           sample = BytesIO()
           pdf = canvas.Canvas(sample)
@@ -39,5 +40,14 @@ jobs:
           environ["SALUD_CLAMAV_DATABASE_DIR"] = environ["SALUD_CI_CLAMAV_SIGNATURES"]
           sample.seek(0)
           assert validate_document(sample, "application/pdf")
-          print("PDF ficticio validado con firmas oficiales en ambos directorios.")
+          with TemporaryDirectory() as empty_database:
+              environ["SALUD_CLAMAV_DATABASE_DIR"] = empty_database
+              sample.seek(0)
+              try:
+                  validate_document(sample, "application/pdf")
+              except DocumentValidationUnavailable:
+                  pass
+              else:
+                  raise AssertionError("Se esperaba un fallo de validación sin firmas oficiales")
+          print("ClamAV validó el PDF con firmas oficiales y bloqueó la validación sin firmas.")
           PY
