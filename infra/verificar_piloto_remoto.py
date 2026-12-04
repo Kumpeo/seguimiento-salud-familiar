@@ -1,0 +1,56 @@
+"""Verifica los endpoints públicos del piloto sin credenciales."""
+import argparse
+import json
+import sys
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
+
+
+class SinRedirecciones(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def url_https(value):
+    url = urlsplit(value)
+    if url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment:
+        raise argparse.ArgumentTypeError("Se requiere una URL HTTPS sin credenciales, consulta ni fragmento.")
+    return value.rstrip("/")
+
+
+def leer_json(url):
+    with build_opener(SinRedirecciones()).open(url, timeout=60) as respuesta:
+        if respuesta.status != 200:
+            raise ValueError("HTTP inesperado")
+        return json.loads(respuesta.read(65537))
+
+
+def comprobar(app, issuer, leer=leer_json):
+    controles = (
+        ("API", app + "/api/v1/health", "environment", "pilot"),
+        ("Base configurada", app + "/api/v1/ready", "status", "ok"),
+        ("Emisor de identidad", issuer + "/.well-known/openid-configuration", "issuer", issuer),
+    )
+    correcto = True
+    for nombre, url, campo, esperado in controles:
+        try:
+            resultado = leer(url)
+            valido = isinstance(resultado, dict) and resultado.get(campo) == esperado
+        except (OSError, ValueError):
+            valido = False
+        print(f"{nombre}: {'OK' if valido else 'FALLÓ'}")
+        correcto = correcto and valido
+    print("La verificación autenticada del piloto integrado se realiza por separado.")
+    return correcto
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", required=True, type=url_https)
+    parser.add_argument("--issuer", required=True, type=url_https)
+    args = parser.parse_args()
+    return 0 if comprobar(args.app, args.issuer) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
