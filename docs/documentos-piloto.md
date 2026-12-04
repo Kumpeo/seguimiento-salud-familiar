@@ -52,4 +52,4 @@ El rechazo de un tipo declarado que no coincide con los bytes y la indisponibili
 - Pulsa **Confirmar y guardar revisión** para registrar el texto, su origen, el autor y la fecha. Se requiere permiso sobre el documento y permiso de escritura en el expediente.
 - Selecciona **Ver revisión guardada** para comprobar que se recupera la versión confirmada y que corresponde al original.
 
-El [ensayo de navegador con MFA y PostgreSQL temporal](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/47201526556) usa una imagen preparada para probar la extracción, confirmación y consulta. La carga de esa imagen desde la interfaz y la operación con almacenamiento privado y firmas actualizadas siguen pendientes de validación remota.
+El [ensayo de navegador con MFA, ClamAV y PostgreSQL temporal](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/47339689739) carga una imagen ficticia desde la interfaz, verifica que la vista previa no se guarde y comprueba la confirmación y recuperación de la revisión. Queda repetir el ensayo en Render con la base dedicada de Neon y el almacenamiento privado del piloto.
