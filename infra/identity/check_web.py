@@ -6,13 +6,9 @@ import sys
 import time
 from pathlib import Path
 
-from uuid import uuid4
-
 import httpx
 import psycopg
 
-from apps.api.document_repository import DocumentMetadata, insert_document
-from apps.api.document_storage import PrivateDocumentStorage
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -78,16 +74,16 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 assert Path(original_download.value.path()).read_bytes() == originals[0].read_bytes()
 
                 image = Path(os.environ["SALUD_CI_OCR_IMAGE"])
-                storage = PrivateDocumentStorage(originals[0].parent, max_bytes=1048576)
-                document_id = uuid4()
+                documents.locator("#document-file").set_input_files(image)
+                with page.expect_response(
+                    lambda response: response.request.method == "POST"
+                    and response.url.endswith("/documentos"),
+                    timeout=90000,
+                ) as upload:
+                    documents.get_by_role("button", name="Cargar documento").click()
+                assert upload.value.status == 201, f"Carga ficticia: HTTP {upload.value.status}"
+                document_id = upload.value.json()["id"]
                 dsn = os.environ["SALUD_RECORDS_DSN"]
-                with image.open("rb") as source:
-                    with storage.put_validated(source, lambda _: True) as (key, size, digest):
-                        with psycopg.connect(dsn) as connection:
-                            insert_document(connection, "0-sin-permiso", key.hex, DocumentMetadata(
-                                document_id, digest, "image/png", size, "ficticio", None,
-                            ))
-                documents.get_by_role("button", name="Consultar documentos").click()
                 documents.get_by_role("button", name="Extraer texto").click()
                 review = documents.get_by_label("Texto para revisar")
                 expect(review).to_have_value("Consulta ficticia", timeout=20000)
