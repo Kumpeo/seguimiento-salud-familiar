@@ -44,3 +44,12 @@ PY
 ```
 
 El rechazo de un tipo declarado que no coincide con los bytes y la indisponibilidad del antivirus se verifican mediante pruebas automatizadas. El despliegue local no autoriza utilizar datos reales.
+
+## Ensayo de OCR con revisión humana
+
+- Activa `SALUD_SYNTHETIC_OCR=1` en la API y `VITE_SALUD_SYNTHETIC_OCR=1` al compilar el frontend. La imagen del piloto incluye Tesseract y el modelo en español. Para ejecutar la API fuera del contenedor, instala Tesseract y el modelo `spa`.
+- En **Documentos**, carga un PNG o JPEG ficticio de hasta 5 MiB. Selecciona **Extraer texto**, compara el texto provisional con el original y corrígelo en pantalla.
+- Pulsa **Confirmar y guardar revisión** para registrar el texto, su origen, el autor y la fecha. Se requiere permiso sobre el documento y permiso de escritura en el expediente.
+- Selecciona **Ver revisión guardada** para comprobar que se recupera la versión confirmada y que corresponde al original.
+
+El [ensayo de navegador con MFA y PostgreSQL temporal](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/47201526556) usa una imagen preparada para probar la extracción, confirmación y consulta. La carga de esa imagen desde la interfaz y la operación con almacenamiento privado y firmas actualizadas siguen pendientes de validación remota.
