@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from hashlib import sha256
 from pathlib import Path
 
 import httpx
@@ -82,8 +83,13 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 ) as upload:
                     documents.get_by_role("button", name="Cargar documento").click()
                 assert upload.value.status == 201, f"Carga ficticia: HTTP {upload.value.status}"
-                document_id = upload.value.json()["id"]
+                expect(documents.get_by_text("Documento registrado.", exact=True)).to_be_visible()
                 dsn = os.environ["SALUD_RECORDS_DSN"]
+                with psycopg.connect(dsn) as connection:
+                    [(document_id,)] = connection.execute(
+                        "SELECT id FROM documents WHERE patient_id = %s AND sha256 = %s",
+                        ("0-sin-permiso", sha256(image.read_bytes()).hexdigest()),
+                    ).fetchall()
                 documents.get_by_role("button", name="Extraer texto").click()
                 review = documents.get_by_label("Texto para revisar")
                 expect(review).to_have_value("Consulta ficticia", timeout=20000)
