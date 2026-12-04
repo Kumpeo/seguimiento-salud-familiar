@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
@@ -22,10 +23,25 @@ def leer_json(url):
     with build_opener(SinRedirecciones()).open(url, timeout=60) as respuesta:
         if respuesta.status != 200:
             raise ValueError("HTTP inesperado")
-        return json.loads(respuesta.read(65537))
+        datos = respuesta.read(65537)
+        if len(datos) > 65536:
+            raise ValueError("Respuesta demasiado grande")
+        return json.loads(datos)
 
 
-def comprobar(app, issuer, leer=leer_json):
+def comprobar_ruta_protegida(url):
+    try:
+        with build_opener(SinRedirecciones()).open(url, timeout=60):
+            return False
+    except HTTPError as error:
+        with error:
+            desafio = error.headers.get("WWW-Authenticate", "").split()
+            return error.code == 401 and bool(desafio) and desafio[0].lower() == "bearer"
+    except (OSError, ValueError):
+        return False
+
+
+def comprobar(app, issuer, leer=leer_json, verificar_ruta=comprobar_ruta_protegida):
     controles = (
         ("API", app + "/api/v1/health", "environment", "pilot"),
         ("Base configurada", app + "/api/v1/ready", "status", "ok"),
@@ -40,6 +56,9 @@ def comprobar(app, issuer, leer=leer_json):
             valido = False
         print(f"{nombre}: {'OK' if valido else 'FALLÓ'}")
         correcto = correcto and valido
+    protegida = verificar_ruta(app + "/api/v1/expedientes/preflight-sintetico")
+    print(f"Ruta de expedientes sin sesión: {'OK' if protegida else 'FALLÓ'}")
+    correcto = correcto and protegida
     print("La verificación autenticada del piloto integrado se realiza por separado.")
     return correcto
 
