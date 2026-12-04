@@ -30,7 +30,9 @@ jobs:
       - name: Preparar navegador de pruebas
         run: |
           sudo apt-get update
-          sudo apt-get install -y tesseract-ocr-spa imagemagick fonts-dejavu-core
+          sudo apt-get install -y tesseract-ocr-spa imagemagick fonts-dejavu-core clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo freshclam --stdout
           command -v file >/dev/null
           python -m pip install -r apps/api/requirements-dev.txt playwright==1.58.0
           python -c 'import reportlab'
