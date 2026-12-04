@@ -20,9 +20,13 @@ jobs:
           clamscan --version
       - name: Generar PDF ficticio ordinario y comprobar la validación
         run: |
+          export SALUD_CI_CLAMAV_SIGNATURES="$(mktemp -d)"
+          cp /var/lib/clamav/*.[cC][vl][dD] "$SALUD_CI_CLAMAV_SIGNATURES/"
+          chmod -R a-w "$SALUD_CI_CLAMAV_SIGNATURES"
           python -m pip install -r apps/api/requirements-dev.txt
           python - <<'PY'
           from io import BytesIO
+          from os import environ
           from reportlab.pdfgen import canvas
           from apps.api.document_validation import validate_document
 
@@ -32,5 +36,8 @@ jobs:
           pdf.save()
           sample.seek(0)
           assert validate_document(sample, "application/pdf")
-          print("PDF ficticio validado con libmagic y ClamAV reales.")
+          environ["SALUD_CLAMAV_DATABASE_DIR"] = environ["SALUD_CI_CLAMAV_SIGNATURES"]
+          sample.seek(0)
+          assert validate_document(sample, "application/pdf")
+          print("PDF ficticio validado con firmas oficiales en ambos directorios.")
           PY
