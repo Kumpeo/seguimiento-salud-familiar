@@ -1,5 +1,8 @@
 name: Verificar base local
-on: [push, pull_request]
+on:
+  push:
+    branches: [main, piloto-northflank]
+  pull_request:
 permissions:
   contents: read
 jobs:
