@@ -51,6 +51,7 @@ jobs:
                   query = parse_qs(urlparse(route.request.url).query)
                   assert query["code_challenge_method"] == ["S256"]
                   assert query["acr_values"] == ["2"]
+                  assert query["prompt"] == ["login"]
                   target = "http://127.0.0.1:5173/?" + urlencode({
                       "code": "codigo-ficticio", "state": query["state"][0],
                   })
