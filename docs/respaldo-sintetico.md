@@ -32,8 +32,12 @@ destino existente. No publica artefactos ni claves.
 
 ## Alcance y pendientes
 
-- El tamaño combinado máximo es 16 MiB. Diseñar un formato de streaming
-  para volúmenes mayores antes de operar.
+- El volcado y los documentos tienen un límite combinado de 16 MiB antes
+  de codificarlos. El paquete cifrado tiene un límite de 48 MiB, incluidos
+  el manifiesto y la expansión de la codificación y el cifrado. Si el paquete
+  supera ese límite, la generación falla antes de entregarlo y el lector
+  también lo rechaza. Diseñar un formato de streaming para volúmenes mayores
+  antes de operar.
 - Pendiente orquestación operativa de copias versionadas, segundo destino
   cifrado, retención, gestión de claves y rotación segura.
 - El ensayo integrado local se prepara en [piloto-local-integrado.md](piloto-local-integrado.md).
