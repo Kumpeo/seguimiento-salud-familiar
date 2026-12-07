@@ -19,10 +19,12 @@ claves locales de su gestor de contraseñas.
 ```powershell
 $env:SALUD_LOCAL_DB_PASSWORD = python -c "import secrets; print(secrets.token_hex(24))"
 $env:SALUD_KEYCLOAK_ADMIN_PASSWORD = Read-Host "Contraseña local nueva para la administración de prueba" -MaskInput
+# Si Windows rechaza el puerto 5433, usa 15433.
+$env:SALUD_LOCAL_DB_PORT = '5433'
 docker compose -f infra/local/compose.yaml up -d --wait
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r apps/api/requirements-dev.txt
-$env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:$env:SALUD_LOCAL_DB_PASSWORD@127.0.0.1:5433/salud_pilot_local"
+$env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:$($env:SALUD_LOCAL_DB_PASSWORD)@127.0.0.1:$($env:SALUD_LOCAL_DB_PORT)/salud_pilot_local"
 $env:SALUD_OIDC_ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 $env:SALUD_OIDC_MFA_ACR = "2"
 ```
