@@ -102,6 +102,19 @@ def test_failed_audit_removes_original(services, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_failed_commit_removes_original(services, tmp_path):
+    client, insert, audit, _, _ = services
+    connection = documents.psycopg.connect.return_value
+    connection.__exit__.side_effect = RuntimeError("fallo ficticio al confirmar")
+
+    assert client.post(BASE, headers=HEADERS, content=BODY).status_code == 500
+    insert.assert_called_once()
+    audit.assert_called_once()
+    assert insert.call_args.args[0] is audit.call_args.args[0]
+    connection.__exit__.assert_called_once_with(None, None, None)
+    assert not list(tmp_path.iterdir())
+
+
 def test_scanner_unavailable_fails_closed(monkeypatch):
     from io import BytesIO
 
