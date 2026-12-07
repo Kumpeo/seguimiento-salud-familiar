@@ -83,8 +83,14 @@ def restore_documents(conn: psycopg.Connection, contents: BackupContents, destin
             created.append(path)
             with fdopen(descriptor, "wb") as target:
                 target.write(data)
-    except BaseException:
+    except BaseException as exc:
         for path in created:
-            path.unlink(missing_ok=True)
-        destination.rmdir()
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                exc.add_note("No se pudo eliminar un original durante la limpieza")
+        try:
+            destination.rmdir()
+        except OSError:
+            exc.add_note("No se pudo eliminar el directorio de restauración")
         raise
