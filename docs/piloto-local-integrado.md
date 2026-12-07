@@ -31,14 +31,20 @@ $env:SALUD_OIDC_MFA_ACR = "2"
 
 El realm importado en http://127.0.0.1:8080 tiene dos cuentas de prueba
 `adulto-a` y `adulto-b`. Desde la consola de administración local, asignar
-a cada una una contraseña temporal ficticia y copiar el ID de usuario que
-Keycloak muestra. No reutilizar contraseñas ni cuentas personales.
+a cada una una contraseña temporal ficticia en **Users → Credentials**.
+Abrir **Users → Details** de cada cuenta y copiar el campo **ID** que asignó
+Keycloak. En esta instalación es un UUID y también aparece en la URL del
+usuario, entre `/users/` y `/settings`. Los nombres `adulto-a` y `adulto-b`
+se usan para iniciar sesión. Para la carga inicial, pegar los UUID de Keycloak
+y usar exclusivamente cuentas y contraseñas de prueba.
 
 ```powershell
-$env:SALUD_LOCAL_SUBJECT_A = Read-Host "ID ficticio de adulto-a"
-$env:SALUD_LOCAL_SUBJECT_B = Read-Host "ID ficticio de adulto-b"
+$env:SALUD_LOCAL_SUBJECT_A = Read-Host "UUID de Keycloak de adulto-a"
+$env:SALUD_LOCAL_SUBJECT_B = Read-Host "UUID de Keycloak de adulto-b"
 .\.venv\Scripts\python -m infra.local.seed
-.\.venv\Scripts\python -m uvicorn apps.api.main:create_pilot_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+if ($LASTEXITCODE -eq 0) {
+    .\.venv\Scripts\python -m uvicorn apps.api.main:create_pilot_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+}
 ```
 
 La carga inicial rechaza una base distinta de la local, cuentas duplicadas y
