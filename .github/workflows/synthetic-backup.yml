@@ -22,6 +22,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -r apps/api/requirements-dev.txt
+      - run: python -m pytest -q apps/api/test_snapshot_backup.py
       - name: Restauración aislada de datos y documentos ficticios
         env:
           SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
