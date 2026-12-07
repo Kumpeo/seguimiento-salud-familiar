@@ -184,6 +184,9 @@ jobs:
               expect(workspace).to_have_count(0)
               history.get_by_role("button", name="Cerrar sesión local").click()
               expect(history.get_by_label("Identificador del expediente ficticio")).to_have_count(0)
+              history.get_by_role("button", name="Iniciar sesión en piloto").click()
+              expect(history.get_by_label("Identificador del expediente ficticio")).to_be_visible()
+              expect(history.get_by_text("Consulta ficticia")).to_have_count(0)
               assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
               browser.close()
           PY
