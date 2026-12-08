@@ -1,4 +1,5 @@
 from email.message import Message
+from http.client import IncompleteRead
 from io import BytesIO
 from urllib.error import HTTPError
 
@@ -43,3 +44,16 @@ def test_checks_require_exact_issuer_and_protected_route(issuer, protected, expe
         return protected
 
     assert verificador.comprobar(APP, ISSUER, payloads.__getitem__, check_route) is expected
+
+
+def test_incomplete_response_keeps_other_checks_running(capsys):
+    def read(url):
+        if url.endswith("/health"):
+            raise IncompleteRead(b"")
+        return {"status": "ok", "issuer": ISSUER}
+
+    assert not verificador.comprobar(APP, ISSUER, read, lambda _: True)
+    output = capsys.readouterr().out
+    assert "API: FALLÓ" in output
+    assert "Base configurada: OK" in output
+    assert "Ruta de expedientes sin sesión: OK" in output
