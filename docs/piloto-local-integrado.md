@@ -66,6 +66,51 @@ TOTP para cada cuenta. Ingresar nuevamente con el segundo factor. Consultar
 terminados en `-b` con adulto B. Se espera una consulta autorizada en la propia
 familia y una respuesta de expediente no disponible para la familia ajena.
 
+## Reanudar un piloto existente en Windows
+
+Si la página abre pero muestra **API no disponible**, comprueba primero que
+FastAPI esté atendiendo en 8000. Vite sirve la página en 5173 y redirige las
+solicitudes de la API a 8000.
+
+Para una instalación ya inicializada con los contenedores `local-postgres-1`
+y `local-keycloak-1`, ejecutar desde la raíz del repositorio en una terminal
+PowerShell. Este arranque reutiliza el puerto publicado y la contraseña de la
+base local del contenedor existente. Mantiene el valor en memoria y conserva
+los expedientes y las cuentas ficticias.
+
+```powershell
+docker start local-postgres-1 local-keycloak-1
+if ($LASTEXITCODE -ne 0) { throw "No se pudieron iniciar los contenedores del piloto." }
+
+$pilotDbBinding = docker port local-postgres-1 5432/tcp
+if ($LASTEXITCODE -ne 0 -or "$pilotDbBinding" -notmatch '^127\.0\.0\.1:(\d+)$') {
+    throw "No se encontró un puerto de PostgreSQL publicado en 127.0.0.1."
+}
+$pilotDbPort = $Matches[1]
+$pilotPasswordEntry = docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' local-postgres-1 |
+    Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') }
+if ($LASTEXITCODE -ne 0 -or -not $pilotPasswordEntry -or $pilotPasswordEntry -eq 'POSTGRES_PASSWORD=') {
+    throw "No se encontró la contraseña local de PostgreSQL."
+}
+
+try {
+    $pilotDbPassword = [Uri]::EscapeDataString($pilotPasswordEntry.Substring('POSTGRES_PASSWORD='.Length))
+    $env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:${pilotDbPassword}@127.0.0.1:${pilotDbPort}/salud_pilot_local"
+    $env:SALUD_OIDC_ISSUER = 'http://127.0.0.1:8080/realms/salud-familiar-piloto'
+    $env:SALUD_OIDC_MFA_ACR = '2'
+    .\.venv\Scripts\python.exe -m uvicorn apps.api.main:create_pilot_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+} finally {
+    Remove-Variable pilotPasswordEntry, pilotDbPassword -ErrorAction SilentlyContinue
+    Remove-Item Env:SALUD_RECORDS_DSN -ErrorAction SilentlyContinue
+}
+```
+
+Dejar abierta la terminal de Uvicorn. Desde otra terminal, comprobar
+`Invoke-RestMethod http://127.0.0.1:8000/api/v1/health` y esperar
+`status = ok`. Si responde, pulsar **Comprobar conexión** en la web y
+consultar un expediente ficticio para verificar también Keycloak y PostgreSQL.
+El comando de carga inicial se reserva para una instalación nueva.
+
 ## Verificar acceso y descarga del PDF
 
 1. Iniciar sesión como `adulto-a`. En **Consultar encuentros del piloto**,
