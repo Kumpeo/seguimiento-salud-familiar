@@ -131,7 +131,9 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 with page.expect_download(timeout=20000) as download:
                     page.get_by_role("button", name="Generar y descargar PDF").click()
                 assert Path(download.value.path()).read_bytes().startswith(b"%PDF-")
-                page.get_by_role("button", name="Cerrar sesión local").click()
+                page.get_by_role("button", name="Cambiar de cuenta").click()
+                page.locator("#kc-logout").click()
+                page.wait_for_url("http://127.0.0.1:5173/")
                 expect(nav).not_to_be_visible()
                 page.get_by_role("button", name="Iniciar sesión en piloto").click()
                 expect(page.locator("#username")).to_be_visible()
