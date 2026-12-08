@@ -57,3 +57,12 @@ def test_incomplete_response_keeps_other_checks_running(capsys):
     assert "API: FALLÓ" in output
     assert "Base configurada: OK" in output
     assert "Ruta de expedientes sin sesión: OK" in output
+
+
+def test_incomplete_protected_response_is_a_failed_check(monkeypatch):
+    class Opener:
+        def open(self, url, *, timeout):
+            raise IncompleteRead(b"")
+
+    monkeypatch.setattr(verificador, "build_opener", lambda _: Opener())
+    assert not verificador.comprobar_ruta_protegida(APP)
