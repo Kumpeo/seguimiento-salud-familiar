@@ -14,9 +14,18 @@ class SinRedirecciones(HTTPRedirectHandler):
 
 
 def url_https(value):
-    url = urlsplit(value)
-    if url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment:
-        raise argparse.ArgumentTypeError("Se requiere una URL HTTPS sin credenciales, consulta ni fragmento.")
+    mensaje = "Se requiere una URL HTTPS válida sin credenciales, consulta ni fragmento."
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        port = url.port
+    except ValueError:
+        raise argparse.ArgumentTypeError(mensaje) from None
+
+    if port == 0 or any(char.isspace() for char in value):
+        raise argparse.ArgumentTypeError(mensaje)
+    if url.scheme != "https" or not host or url.username is not None or "?" in value or "#" in value:
+        raise argparse.ArgumentTypeError(mensaje)
     return value.rstrip("/")
 
 
