@@ -153,6 +153,10 @@ def check_web(user, password, otp_secret, previous_step, make_totp, second_login
                 patient.fill("5-sin-permiso")
                 page.get_by_role("button", name="Consultar encuentros").click()
                 expect(page.get_by_text("Expediente autorizado")).to_be_visible()
+                nav.get_by_role("button", name="Informes").click()
+                with page.expect_download(timeout=20000) as second_download:
+                    page.get_by_role("button", name="Generar y descargar PDF").click()
+                assert Path(second_download.value.path()).read_bytes().startswith(b"%PDF-")
                 patient.fill("2-otra-familia")
                 page.get_by_role("button", name="Consultar encuentros").click()
                 expect(history.get_by_role("status")).to_have_text("Expediente no disponible para esta sesión.")
