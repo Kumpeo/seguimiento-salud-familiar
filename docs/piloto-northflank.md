@@ -39,7 +39,7 @@ Alcance F0: demostración técnica con datos ficticios. La incorporación de dat
 
 Antes de iniciar sesión, ejecutar `python -m infra.verificar_piloto_remoto --app https://seguimiento-salud-familiar.onrender.com --issuer https://HOST-IDENTIDAD/realms/salud-familiar-piloto` con el host de identidad del piloto. El comando comprueba la API, la base configurada, el emisor y la respuesta 401 Bearer de la ruta de expedientes con un identificador ficticio. Luego realizar la prueba autenticada del paso 5.
 
-Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Registrar el resultado del PDF de cada cuenta sin adjuntar los archivos generados. Para verificar adjuntos y OCR, sigue el [ensayo documental](documentos-piloto.md#ensayo-de-ocr-con-revisión-humana) y comprobar sus requisitos de activación, almacenamiento privado y firmas vigentes. Registra por separado qué resultados se obtuvieron en Render y cuáles se verificaron en CI.
+Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Registrar el resultado del PDF de cada cuenta sin adjuntar los archivos generados. Para el ensayo remoto de adjuntos y OCR, prepara el almacenamiento privado y comprueba que las firmas del antivirus estén vigentes. Configura `SALUD_SYNTHETIC_OCR=1` en la API y `VITE_SALUD_SYNTHETIC_OCR=1` como argumento de compilación de la aplicación web antes de construir el contenedor. Sigue el [ensayo documental](documentos-piloto.md#ensayo-de-ocr-con-revisión-humana) para verificar la carga, la corrección manual y la recuperación del texto confirmado. Registra por separado qué resultados se obtuvieron en Render y cuáles se verificaron en CI.
 
 ### Servicio de identidad del piloto
 
