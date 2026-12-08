@@ -24,6 +24,7 @@ Remove-Variable pilotAdminSecret
 # Si Windows rechaza el puerto 5433, usa 15433.
 $env:SALUD_LOCAL_DB_PORT = '5433'
 docker compose -f infra/local/compose.yaml up -d --wait
+if ($LASTEXITCODE -ne 0) { throw "Docker Compose no pudo iniciar el piloto." }
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r apps/api/requirements-dev.txt
 $env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:$($env:SALUD_LOCAL_DB_PASSWORD)@127.0.0.1:$($env:SALUD_LOCAL_DB_PORT)/salud_pilot_local"
@@ -79,6 +80,8 @@ base local del contenedor existente. Mantiene el valor en memoria y conserva
 los expedientes y las cuentas ficticias.
 
 ```powershell
+docker version --format '{{.Server.Version}}'
+if ($LASTEXITCODE -ne 0) { throw "Abre Docker Desktop y espera a que arranque el motor Linux." }
 docker start local-postgres-1 local-keycloak-1
 if ($LASTEXITCODE -ne 0) { throw "No se pudieron iniciar los contenedores del piloto." }
 
@@ -132,10 +135,11 @@ El comando de carga inicial se reserva para una instalación nueva.
 La CI realiza los ensayos independientes de identidad y restauración. El ensayo
 integral local requiere confirmar la navegación y las operaciones disponibles
 en el momento de la revisión. Para detener los servicios conservando sus
-volúmenes sintéticos:
+contenedores y volúmenes sintéticos. Este comando también funciona desde la
+terminal de reanudación, donde las claves de Compose pueden no estar definidas:
 
 ```powershell
-docker compose -f infra/local/compose.yaml down
+docker stop local-postgres-1 local-keycloak-1
 ```
 
 No eliminar volúmenes ni sustituirlos por los de un entorno operativo. El
