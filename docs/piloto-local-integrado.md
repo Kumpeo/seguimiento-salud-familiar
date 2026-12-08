@@ -27,7 +27,7 @@ docker compose -f infra/local/compose.yaml up -d --wait
 if ($LASTEXITCODE -ne 0) { throw "Docker Compose no pudo iniciar el piloto." }
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r apps/api/requirements-dev.txt
-$env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:$($env:SALUD_LOCAL_DB_PASSWORD)@127.0.0.1:$($env:SALUD_LOCAL_DB_PORT)/salud_pilot_local"
+$env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:$([Uri]::EscapeDataString($env:SALUD_LOCAL_DB_PASSWORD))@127.0.0.1:$($env:SALUD_LOCAL_DB_PORT)/salud_pilot_local"
 $env:SALUD_OIDC_ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 $env:SALUD_OIDC_MFA_ACR = "2"
 ```
@@ -134,9 +134,9 @@ El comando de carga inicial se reserva para una instalación nueva.
 
 La CI realiza los ensayos independientes de identidad y restauración. El ensayo
 integral local requiere confirmar la navegación y las operaciones disponibles
-en el momento de la revisión. Para detener los servicios conservando sus
-contenedores y volúmenes sintéticos. Este comando también funciona desde la
-terminal de reanudación, donde las claves de Compose pueden no estar definidas:
+en el momento de la revisión. El siguiente comando detiene los servicios y conserva sus contenedores y
+volúmenes sintéticos. También funciona desde la terminal de reanudación, donde
+las claves de Compose pueden no estar definidas.
 
 ```powershell
 docker stop local-postgres-1 local-keycloak-1
