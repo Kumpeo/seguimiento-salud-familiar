@@ -53,15 +53,17 @@ def comprobar_ruta_protegida(url):
 
 def comprobar(app, issuer, leer=leer_json, verificar_ruta=comprobar_ruta_protegida):
     controles = (
-        ("API", app + "/api/v1/health", "environment", "pilot"),
-        ("Base configurada", app + "/api/v1/ready", "status", "ok"),
-        ("Emisor de identidad", issuer + "/.well-known/openid-configuration", "issuer", issuer),
+        ("API", app + "/api/v1/health", {"environment": "pilot", "status": "ok"}),
+        ("Base configurada", app + "/api/v1/ready", {"status": "ok"}),
+        ("Emisor de identidad", issuer + "/.well-known/openid-configuration", {"issuer": issuer}),
     )
     correcto = True
-    for nombre, url, campo, esperado in controles:
+    for nombre, url, esperado in controles:
         try:
             resultado = leer(url)
-            valido = isinstance(resultado, dict) and resultado.get(campo) == esperado
+            valido = isinstance(resultado, dict) and all(
+                resultado.get(campo) == valor for campo, valor in esperado.items()
+            )
         except (HTTPException, OSError, ValueError):
             valido = False
         print(f"{nombre}: {'OK' if valido else 'FALLÓ'}")
