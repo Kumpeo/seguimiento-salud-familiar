@@ -133,6 +133,9 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 assert Path(download.value.path()).read_bytes().startswith(b"%PDF-")
                 page.get_by_role("button", name="Cerrar sesión local").click()
                 expect(nav).not_to_be_visible()
+                page.get_by_role("button", name="Iniciar sesión en piloto").click()
+                expect(page.locator("#username")).to_be_visible()
+                expect(page.locator("#password")).to_be_visible()
             browser.close()
     finally:
         for process in (web, api):
