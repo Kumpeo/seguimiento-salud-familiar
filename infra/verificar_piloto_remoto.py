@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
@@ -37,7 +38,7 @@ def comprobar_ruta_protegida(url):
         with error:
             desafio = error.headers.get("WWW-Authenticate", "").split()
             return error.code == 401 and bool(desafio) and desafio[0].lower() == "bearer"
-    except (OSError, ValueError):
+    except (HTTPException, OSError, ValueError):
         return False
 
 
@@ -52,7 +53,7 @@ def comprobar(app, issuer, leer=leer_json, verificar_ruta=comprobar_ruta_protegi
         try:
             resultado = leer(url)
             valido = isinstance(resultado, dict) and resultado.get(campo) == esperado
-        except (OSError, ValueError):
+        except (HTTPException, OSError, ValueError):
             valido = False
         print(f"{nombre}: {'OK' if valido else 'FALLÓ'}")
         correcto = correcto and valido
