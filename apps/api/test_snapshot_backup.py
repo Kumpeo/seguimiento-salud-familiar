@@ -7,7 +7,8 @@ from apps.api import snapshot_backup
 from apps.api.synthetic_backup import BackupContents
 
 
-def test_restore_continues_cleanup_after_unlink_fails(tmp_path, monkeypatch):
+@pytest.mark.parametrize('unlink_fails', [False, True])
+def test_restore_cleans_partial_files_after_write_failure(tmp_path, monkeypatch, unlink_fails):
     documents = {f"{i:032x}": bytes([i]) for i in range(3)}
     first, second, third = documents
     manifest = {key: (len(data), sha256(data).hexdigest()) for key, data in documents.items()}
@@ -28,11 +29,13 @@ def test_restore_continues_cleanup_after_unlink_fails(tmp_path, monkeypatch):
     destination = tmp_path / "restauracion"
     with monkeypatch.context() as patch:
         patch.setattr(snapshot_backup, "open_fd", fail_third_open)
-        patch.setattr(Path, "unlink", fail_first_unlink)
+        if unlink_fails:
+            patch.setattr(Path, "unlink", fail_first_unlink)
         with pytest.raises(OSError, match="fallo de escritura simulado") as failure:
             snapshot_backup.restore_documents(None, BackupContents(b"ficticio", documents), destination)
 
-    assert (destination / first).is_file()
-    assert not (destination / second).exists()
-    assert not (destination / third).exists()
-    assert any("limpieza" in note for note in failure.value.__notes__)
+    if unlink_fails:
+        assert sorted(path.name for path in destination.iterdir()) == [first]
+        assert any("limpieza" in note for note in failure.value.__notes__)
+    else:
+        assert not destination.exists()
