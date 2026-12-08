@@ -30,12 +30,12 @@ def test_challenge_without_session(monkeypatch, status, challenge, expected):
 
 
 @pytest.mark.parametrize(
-    ("issuer", "protected", "expected"),
-    [(ISSUER, True, True), (APP, True, False), (ISSUER, False, False)],
+    ("issuer", "protected", "health_status", "expected"),
+    [(ISSUER, True, "ok", True), (APP, True, "ok", False), (ISSUER, False, "ok", False), (ISSUER, True, "unavailable", False)],
 )
-def test_checks_require_exact_issuer_and_protected_route(issuer, protected, expected):
+def test_checks_require_exact_issuer_and_protected_route(issuer, protected, health_status, expected):
     payloads = {
-        f"{APP}/api/v1/health": {"environment": "pilot"},
+        f"{APP}/api/v1/health": {"environment": "pilot", "status": health_status},
         f"{APP}/api/v1/ready": {"status": "ok"},
         f"{ISSUER}/.well-known/openid-configuration": {"issuer": issuer},
     }
