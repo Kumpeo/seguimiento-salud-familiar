@@ -1,3 +1,4 @@
+from argparse import ArgumentTypeError
 from email.message import Message
 from http.client import IncompleteRead
 from io import BytesIO
@@ -66,3 +67,24 @@ def test_incomplete_protected_response_is_a_failed_check(monkeypatch):
 
     monkeypatch.setattr(verificador, "build_opener", lambda _: Opener())
     assert not verificador.comprobar_ruta_protegida(APP)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://[::1",
+        "https://piloto.example:abc",
+        "https://piloto.example:65536",
+        "https://piloto.example:0",
+        "https://piloto .example",
+        "https://piloto.example?",
+        "https://piloto.example#",
+    ],
+)
+def test_invalid_https_url_is_an_argument_error(value):
+    with pytest.raises(ArgumentTypeError):
+        verificador.url_https(value)
+
+
+def test_https_url_preserves_port_and_realm():
+    assert verificador.url_https("https://piloto.example:8443/realms/piloto/") == "https://piloto.example:8443/realms/piloto"
