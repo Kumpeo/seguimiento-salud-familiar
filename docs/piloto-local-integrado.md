@@ -18,7 +18,9 @@ claves locales de su gestor de contraseñas.
 
 ```powershell
 $env:SALUD_LOCAL_DB_PASSWORD = python -c "import secrets; print(secrets.token_hex(24))"
-$env:SALUD_KEYCLOAK_ADMIN_PASSWORD = Read-Host "Contraseña local nueva para la administración de prueba" -MaskInput
+$pilotAdminSecret = Read-Host "Contraseña local para la administración de prueba" -AsSecureString
+$env:SALUD_KEYCLOAK_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $pilotAdminSecret).Password
+Remove-Variable pilotAdminSecret
 # Si Windows rechaza el puerto 5433, usa 15433.
 $env:SALUD_LOCAL_DB_PORT = '5433'
 docker compose -f infra/local/compose.yaml up -d --wait
