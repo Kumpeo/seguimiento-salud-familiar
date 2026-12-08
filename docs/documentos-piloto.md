@@ -60,7 +60,16 @@ Este ensayo usa un bucket existente, dedicado al piloto, en Chile Central (Santi
 
 1. En **Storage → Object Storage & Archive Storage → Buckets**, seleccionar el compartimento del piloto. Abrir el bucket y comprobar que su visibilidad sea **Private**.
 2. Crear localmente un archivo de texto pequeño con contenido ficticio, por ejemplo `Prueba sintética de almacenamiento de Salud Familiar`. Elegir un nombre de objeto único y subir el archivo desde la página del bucket.
-3. Descargar ese mismo objeto desde el panel y comparar el SHA-256 del original y de la descarga. Los dos valores deben coincidir. Se puede usar `sha256sum` en Cloud Shell o `Get-FileHash -Algorithm SHA256` en PowerShell.
+3. Descargar ese mismo objeto desde el panel y comparar el SHA-256 del original y de la descarga. Guarda la descarga con un nombre distinto en la misma carpeta local, sin sobrescribir el original. Luego compara ambos archivos desde esa carpeta en PowerShell:
 4. Registrar región, visibilidad, resultado de la carga y descarga y coincidencia del hash. Excluir credenciales, enlaces de acceso y datos personales del registro. Eliminar el objeto de prueba únicamente si se creó para este ensayo y puede identificarse con certeza.
+
+```powershell
+$original = Get-FileHash -LiteralPath '.\ejemplo-ficticio.txt' -Algorithm SHA256 -ErrorAction Stop
+$descarga = Get-FileHash -LiteralPath '.\ejemplo-ficticio-descargado.txt' -Algorithm SHA256 -ErrorAction Stop
+if ($original.Hash -ne $descarga.Hash) { throw 'La descarga difiere del archivo original.' }
+'Coinciden los SHA-256 del original y la descarga.'
+```
+
+Ajusta los nombres a los dos archivos de la prueba. Registra la coincidencia solo después de ejecutar la comparación.
 
 [Documentación de Oracle sobre buckets](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/managingbuckets_topic-To_get_a_list_of_buckets_concept.htm).
