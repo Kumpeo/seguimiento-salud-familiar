@@ -39,6 +39,12 @@ export async function beginLogin() {
   window.location.assign(endpoint + '?' + params)
 }
 
+export function endIdentitySession() {
+  const endpoint = issuer() + '/protocol/openid-connect/logout'
+  const params = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: callback })
+  window.location.assign(endpoint + '?' + params)
+}
+
 export type Session = { token: string; expiresAt: number }
 
 export async function finishLogin(): Promise<Session | null> {
