@@ -139,6 +139,12 @@ jobs:
               check=True,
           )
           dsn = os.environ["SALUD_SEED_DSN"]
+          try:
+              seed_local(dsn, "fake-subject-a", "fake-subject-a")
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Carga inicial aceptó dos cuentas iguales")
           seed_local(dsn, "fake-subject-a", "fake-subject-b")
           with psycopg.connect(dsn) as conn:
               assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
