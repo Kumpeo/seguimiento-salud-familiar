@@ -66,7 +66,23 @@ TOTP para cada cuenta. Ingresar nuevamente con el segundo factor. Consultar
 terminados en `-b` con adulto B. Se espera una consulta autorizada en la propia
 familia y una respuesta de expediente no disponible para la familia ajena.
 
-## Verificación y detención
+## Verificar acceso y descarga del PDF
+
+1. Iniciar sesión como `adulto-a`. En **Consultar encuentros del piloto**,
+   consultar `adulto-ficticio-a` y después `menor-ficticio-a`. Cada consulta
+   debe mostrar el encuentro cargado en PostgreSQL.
+2. Con la misma sesión, consultar `adulto-ficticio-b`. Debe aparecer
+   **Expediente no disponible para esta sesión** y desaparecer el expediente
+   que se había mostrado antes.
+3. Volver a consultar `adulto-ficticio-a`. En **Expediente autorizado**,
+   abrir **Informes**, elegir **Resumen** y pulsar **Generar y descargar PDF**.
+   Abrir el archivo y comprobar que identifica el expediente ficticio
+   consultado y contiene su encuentro de prueba.
+4. Repetir con `adulto-b` en una ventana privada del navegador, para iniciar
+   con una sesión de Keycloak separada. Debe abrir sus propios expedientes
+   y recibir el mismo rechazo al consultar la familia A.
+
+## Detener el piloto
 
 La CI realiza los ensayos independientes de identidad y restauración. El ensayo
 integral local requiere confirmar la navegación y las operaciones disponibles
