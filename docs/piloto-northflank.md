@@ -41,6 +41,13 @@ Antes de iniciar sesión, ejecutar `python -m infra.verificar_piloto_remoto --ap
 
 Registrar el SHA desplegado, los resultados y los pendientes sin volcar identificadores de sesión ni secretos. Registrar el resultado del PDF de cada cuenta sin adjuntar los archivos generados. Para el ensayo remoto de adjuntos y OCR, prepara el almacenamiento privado y comprueba que las firmas del antivirus estén vigentes. Configura `SALUD_SYNTHETIC_OCR=1` en la API y `VITE_SALUD_SYNTHETIC_OCR=1` como argumento de compilación de la aplicación web antes de construir el contenedor. Con la imagen construida para el SHA candidato, ejecuta `docker run --rm --entrypoint tesseract IMAGEN_DEL_PILOTO --list-langs`, sustituyendo `IMAGEN_DEL_PILOTO` por la referencia de esa imagen. Confirma que la lista contiene `spa`. Sigue el [ensayo documental](documentos-piloto.md#ensayo-de-ocr-con-revisión-humana) para verificar la carga, la corrección manual y la recuperación del texto confirmado. Registra por separado qué resultados se obtuvieron en Render y cuáles se verificaron en CI.
 
+### Evidencia previa al despliegue
+
+- [Prueba local con Chromium, Keycloak y PostgreSQL](https://github.com/Kumpeo/seguimiento-salud-familiar/pull/70#issuecomment-7517903769). Se verificaron MFA, cambio de cuenta en la misma ventana, aislamiento de expedientes y descarga del PDF de ambas cuentas ficticias.
+- [Prueba de integración de la web](https://github.com/Kumpeo/seguimiento-salud-familiar/pull/71#issuecomment-7541938749). Se verificaron la cronología y el cierre de sesión del proveedor con respuestas simuladas.
+
+Para la aceptación en Render, repetir los pasos contra el SHA desplegado y registrar los resultados en GitHub.
+
 ### Servicio de identidad del piloto
 
 - Crear un Web Service separado para Keycloak. Usar la rama `piloto-northflank`, el contexto en la raíz y el Dockerfile `infra/identity/Dockerfile.render`. La compilación equivalente es `docker build -f infra/identity/Dockerfile.render .`.
