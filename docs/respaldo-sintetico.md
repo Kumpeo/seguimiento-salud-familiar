@@ -30,6 +30,11 @@ no figure en la restauración. Comprueba expedientes, migraciones, hash del
 original recuperado y rechazo ante originales inconsistentes y ante un
 destino existente. No publica artefactos ni claves.
 
+El ensayo local CP-14 con PostgreSQL temporal verificó juntos el límite de
+paquete del PR #67 y la restauración del PR #68. La prueba cubrió un alta
+concurrente, el SHA-256 del original y el rechazo de originales ausentes o
+alterados y de un destino existente. [Evidencia del ensayo local](https://github.com/Kumpeo/seguimiento-salud-familiar/pull/68#issuecomment-7547370885).
+
 ## Alcance y pendientes
 
 - El volcado y los documentos tienen un límite combinado de 16 MiB antes
@@ -37,7 +42,8 @@ destino existente. No publica artefactos ni claves.
   el manifiesto y la expansión de la codificación y el cifrado. Si el paquete
   supera ese límite, la generación falla antes de entregarlo y el lector
   también lo rechaza. Diseñar un formato de streaming para volúmenes mayores
-  antes de operar.
+  antes de operar con conjuntos que superen el límite. En el piloto, usar solo
+  conjuntos ficticios que quepan en ambos límites.
 - Pendiente orquestación operativa de copias versionadas, segundo destino
   cifrado, retención, gestión de claves y rotación segura.
 - El ensayo integrado local se prepara en [piloto-local-integrado.md](piloto-local-integrado.md).
