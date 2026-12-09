@@ -114,6 +114,11 @@ def test_failed_commit_removes_original(services, tmp_path):
     connection.__exit__.assert_called_once_with(None, None, None)
     assert not list(tmp_path.iterdir())
 
+    connection.__exit__.side_effect = None
+    retried = client.post(BASE, headers=HEADERS, content=BODY)
+    assert retried.status_code == 201
+    assert [path.read_bytes() for path in tmp_path.iterdir()] == [BODY]
+
 
 def test_scanner_unavailable_fails_closed(monkeypatch):
     from io import BytesIO
