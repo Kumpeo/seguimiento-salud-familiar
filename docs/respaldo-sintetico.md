@@ -19,10 +19,12 @@ operativo antes de habilitarlo.
 Tras autenticar y descifrar el paquete, restaurar el volcado en una base nueva,
 sin acceso a entornos operativos. `snapshot_backup.restore_documents` valida
 las claves, el conjunto completo, el hash y la longitud contra los metadatos
-de esa base antes de crear un directorio de originales nuevo. Si falla una
-escritura elimina los archivos recién creados; un destino existente no se
-sobrescribe. Si el ensayo falla, descartar la base aislada según el
-procedimiento autorizado y repetir desde un destino nuevo.
+de esa base antes de crear un directorio de originales nuevo. Un destino existente no se sobrescribe. Si falla una escritura, el proceso
+intenta retirar los archivos recién creados y conserva el error de escritura.
+Si alguna eliminación falla, registra una nota genérica y puede quedar un
+resto en el destino. En ese caso, mantén el destino aislado y usa otro
+para repetir la prueba. Si el ensayo falla, descarta la base aislada según
+el procedimiento autorizado y restaura desde una base nueva.
 
 El ensayo CI usa PostgreSQL 17, dos archivos ficticios y una clave efímera.
 Registra un alta adicional mientras se captura la instantánea y verifica que
