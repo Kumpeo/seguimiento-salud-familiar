@@ -13,8 +13,9 @@ repositorio, rama `piloto-northflank`. No usar esta configuración con datos rea
 
 Generar contraseñas locales nuevas para la instalación y mantenerlas fuera de
 archivos, código y registros. El siguiente paso conserva las variables durante
-la sesión de PowerShell. Si ya existe la instalación, recuperar las mismas
-claves locales de su gestor de contraseñas.
+la sesión de PowerShell. Ejecuta este bloque al crear una instalación nueva.
+Si ya tienes contenedores y expedientes ficticios, sigue la sección de
+reanudación para reutilizar la configuración existente.
 
 ```powershell
 $env:SALUD_LOCAL_DB_PASSWORD = python -c "import secrets; print(secrets.token_hex(24))"
@@ -31,6 +32,10 @@ $env:SALUD_RECORDS_DSN = "postgresql://salud_pilot_local:$([Uri]::EscapeDataStri
 $env:SALUD_OIDC_ISSUER = "http://127.0.0.1:8080/realms/salud-familiar-piloto"
 $env:SALUD_OIDC_MFA_ACR = "2"
 ```
+
+Antes de preparar las cuentas, verifica que el realm responda con el comando
+de descubrimiento de Keycloak de la sección de reanudación. Si Keycloak sigue
+arrancando, espera unos segundos y repite la comprobación.
 
 El realm importado en http://127.0.0.1:8080 tiene dos cuentas de prueba
 `adulto-a` y `adulto-b`. Desde la consola de administración local, asignar
