@@ -110,8 +110,18 @@ try {
 
 Dejar abierta la terminal de Uvicorn. Desde otra terminal, comprobar
 `Invoke-RestMethod http://127.0.0.1:8000/api/v1/health` y esperar
-`status = ok`. Si responde, pulsar **Comprobar conexión** en la web y
-consultar un expediente ficticio para verificar también Keycloak y PostgreSQL.
+`status = ok`. El estado de FastAPI solo confirma que la API responde. Si el
+inicio de sesión todavía falla después de reanudar el piloto, comprueba el
+realm de Keycloak en PowerShell:
+
+```powershell
+$pilotIssuer = 'http://127.0.0.1:8080/realms/salud-familiar-piloto'
+$pilotDiscovery = Invoke-RestMethod -Uri "$pilotIssuer/.well-known/openid-configuration" -TimeoutSec 5 -ErrorAction Stop
+if ($pilotDiscovery.issuer -cne $pilotIssuer) { throw 'El emisor de Keycloak no coincide con el piloto local.' }
+```
+
+Cuando responda el realm, pulsa **Comprobar conexión** en la web, inicia sesión
+y consulta un expediente ficticio para verificar el acceso a PostgreSQL.
 El comando de carga inicial se reserva para una instalación nueva.
 
 ## Verificar acceso y descarga del PDF
