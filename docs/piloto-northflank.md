@@ -20,7 +20,7 @@ Render sirve React y FastAPI bajo la misma URL por HTTPS. Neon aloja PostgreSQL 
 
 - [Interfaz HTTPS](https://seguimiento-salud-familiar.onrender.com/). El botón **Comprobar conexión** comprueba la API.
 - [Salud del servicio](https://seguimiento-salud-familiar.onrender.com/api/v1/health). Comprobación de arranque usada por Render.
-- [Conexión PostgreSQL](https://seguimiento-salud-familiar.onrender.com/api/v1/ready). Consulta `SELECT 1`; devuelve `{"status":"ok"}` cuando la base configurada responde.
+- [Conexión PostgreSQL](https://seguimiento-salud-familiar.onrender.com/api/v1/ready). En la demo ejecuta `SELECT 1` con `SALUD_PILOT_DATABASE_URL`. Con `SALUD_INTEGRATED_PILOT=1` usa `SALUD_RECORDS_DSN` y comprueba que puede leer la tabla `records`. Ambos modos pueden responder `{"status":"ok"}`. Para confirmar el modo integrado, comprueba también la ruta protegida indicada más abajo.
 - [Prueba del contenedor](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/44217235915). GitHub Actions verifica con PostgreSQL temporal, separado del piloto de Neon.
 
 ## Operación
