@@ -188,5 +188,18 @@ jobs:
               expect(history.get_by_label("Identificador del expediente ficticio")).to_be_visible()
               expect(history.get_by_text("Consulta ficticia")).to_have_count(0)
               assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+              requests = []
+              def logout(route):
+                  query = parse_qs(urlparse(route.request.url).query)
+                  assert query == {"client_id": ["salud-familiar-web"],
+                                   "post_logout_redirect_uri": ["http://127.0.0.1:5173/"]}
+                  requests.append(True)
+                  route.fulfill(status=302, headers={"location": "http://127.0.0.1:5173/"})
+
+              page.route("http://127.0.0.1:8080/**/logout?*", logout)
+              history.get_by_role("button", name="Cambiar de cuenta").click()
+              expect(history.get_by_role("button", name="Iniciar sesión en piloto")).to_be_visible()
+              assert requests == [True]
+              expect(history.get_by_label("Identificador del expediente ficticio")).to_have_count(0)
               browser.close()
           PY
