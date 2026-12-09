@@ -34,8 +34,9 @@ $env:SALUD_OIDC_MFA_ACR = "2"
 ```
 
 Antes de preparar las cuentas, verifica que el realm responda con el comando
-de descubrimiento de Keycloak de la sección de reanudación. Si Keycloak sigue
-arrancando, espera unos segundos y repite la comprobación.
+de descubrimiento de Keycloak de la sección de reanudación. El primer arranque puede tardar más de 25 segundos mientras Keycloak prepara
+su base e importa el realm. Si la conexión se rechaza, espera y vuelve a
+comprobar antes de preparar las cuentas ficticias.
 
 El realm importado en http://127.0.0.1:8080 tiene dos cuentas de prueba
 `adulto-a` y `adulto-b`. Desde la consola de administración local, asignar
@@ -124,6 +125,11 @@ $pilotIssuer = 'http://127.0.0.1:8080/realms/salud-familiar-piloto'
 $pilotDiscovery = Invoke-RestMethod -Uri "$pilotIssuer/.well-known/openid-configuration" -TimeoutSec 5 -ErrorAction Stop
 if ($pilotDiscovery.issuer -cne $pilotIssuer) { throw 'El emisor de Keycloak no coincide con el piloto local.' }
 ```
+
+Si el endpoint aún no responde después de aproximadamente un minuto, usa
+`docker ps -a --filter 'name=local-keycloak-1'` para comprobar si el contenedor
+continúa arrancando o terminó. Si devuelve un `issuer` distinto, revisa el
+puerto y la URL configurada antes de intentar iniciar sesión.
 
 Cuando responda el realm, pulsa **Comprobar conexión** en la web, inicia sesión
 y consulta un expediente ficticio para verificar el acceso a PostgreSQL.
