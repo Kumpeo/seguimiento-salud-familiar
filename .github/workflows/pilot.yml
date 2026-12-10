@@ -85,9 +85,11 @@ jobs:
           from pilot import readiness
           from apps.api.migrate_records import migrate
           
-          assert readiness().status_code == 503
+          before = readiness().status_code
+          assert before == 503, f"Disponibilidad antes de migrar: HTTP {before}, se esperaba 503"
           migrate(os.environ["SALUD_RECORDS_DSN"])
-          assert readiness().status_code == 200
+          after = readiness().status_code
+          assert after == 200, f"Disponibilidad después de migrar: HTTP {after}, se esperaba 200"
 
           import subprocess
           import sys
@@ -104,8 +106,8 @@ jobs:
                               raise AssertionError(f"HTTP inesperado: {response.status}")
                       except HTTPError as error:
                           with error:
-                              assert error.code == 401
-                              assert error.headers.get("WWW-Authenticate") == "Bearer"
+                              assert error.code == 401, f"Expediente sin sesión: HTTP {error.code}, se esperaba 401"
+                              assert error.headers.get("WWW-Authenticate") == "Bearer", "Falta el desafío Bearer"
                           break
                       except URLError:
                           if server.poll() is not None or attempt == 29:
@@ -119,7 +121,7 @@ jobs:
 
           with psycopg.connect(os.environ["SALUD_RECORDS_DSN"]) as conn:
               rows = conn.execute("SELECT actor_subject, record_id, outcome FROM record_read_audit").fetchall()
-          assert rows == [(None, None, "unauthenticated")]
+          assert rows == [(None, None, "unauthenticated")], "Se esperaba un único rechazo auditado sin actor ni expediente"
           '
       - name: Verificar carga ficticia y revisión OCR en PostgreSQL temporal
         run: |
