@@ -57,6 +57,8 @@ jobs:
           jq -e '.status == "ok" and .environment == "pilot"' /tmp/salud-pilot-health.json
           curl --fail --silent --show-error http://127.0.0.1:8000/ -o /tmp/salud-pilot.html
           curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/ready | jq -e '.status == "ok"'
+          estado_demo=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/api/v1/expedientes/preflight-sintetico)
+          test "$estado_demo" = 404
           grep -q 'Seguimiento de Salud Familiar' /tmp/salud-pilot.html
           asset=$(grep -oE '/assets/[^"]+\.js' /tmp/salud-pilot.html | head -1)
           curl --fail --silent --show-error "http://127.0.0.1:8000${asset}" -o /dev/null
