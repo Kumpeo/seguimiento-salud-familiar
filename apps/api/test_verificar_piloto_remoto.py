@@ -95,3 +95,12 @@ def test_invalid_https_url_is_an_argument_error(value):
 
 def test_https_url_preserves_port_and_realm():
     assert verificador.url_https("https://piloto.example:8443/realms/piloto/") == "https://piloto.example:8443/realms/piloto"
+
+
+def test_successful_http_response_does_not_prove_route_is_protected(monkeypatch):
+    class Opener:
+        def open(self, url, *, timeout):
+            return BytesIO(b"<html>demo ficticia</html>")
+
+    monkeypatch.setattr(verificador, "build_opener", lambda _: Opener())
+    assert not verificador.comprobar_ruta_protegida(APP)
