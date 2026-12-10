@@ -113,6 +113,12 @@ jobs:
               finally:
                   if server.poll() is None:
                       server.terminate()
+
+          import psycopg
+
+          with psycopg.connect(os.environ["SALUD_RECORDS_DSN"]) as conn:
+              rows = conn.execute("SELECT actor_subject, record_id, outcome FROM record_read_audit").fetchall()
+          assert rows == [(None, None, "unauthenticated")]
           '
       - name: Verificar carga ficticia y revisión OCR en PostgreSQL temporal
         run: |
