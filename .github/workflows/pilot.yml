@@ -29,6 +29,7 @@ jobs:
           docker run --rm --network none salud-familiar-pilot clamscan --version
       - name: Verificar que React incorpora el emisor OIDC del piloto
         run: |
+          set -euo pipefail
           issuer=https://identidad.example.invalid/realms/salud-familiar-piloto
           docker build -f Dockerfile.pilot --build-arg "VITE_SALUD_OIDC_ISSUER=$issuer" --build-arg VITE_SALUD_SYNTHETIC_OCR=1 -t salud-familiar-pilot-oidc .
           docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "$issuer" /app/web/assets
