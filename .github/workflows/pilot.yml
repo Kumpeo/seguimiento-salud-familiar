@@ -35,6 +35,11 @@ jobs:
           docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "Ver revisión guardada" /app/web/assets
           docker run --rm --network none salud-familiar-pilot-oidc tesseract --list-langs | grep -Fx spa
           docker run --rm --network none salud-familiar-pilot sh -ec '
+            set -- /app/web/assets/*.js
+            if ! test -s "$1"; then
+              echo "La imagen por defecto no contiene un bundle web"
+              exit 1
+            fi
             if grep -rFq "Extraer texto" /app/web/assets; then
               echo "La imagen por defecto expone el control OCR"
               exit 1
