@@ -87,6 +87,32 @@ jobs:
           assert readiness().status_code == 503
           migrate(os.environ["SALUD_RECORDS_DSN"])
           assert readiness().status_code == 200
+
+          import subprocess
+          import sys
+          import time
+          from urllib.error import HTTPError, URLError
+          from urllib.request import urlopen
+
+          url = "http://127.0.0.1:8000/api/v1/expedientes/preflight-sintetico"
+          with subprocess.Popen([sys.executable, "-m", "uvicorn", "pilot:app", "--host", "127.0.0.1"]) as server:
+              try:
+                  for attempt in range(30):
+                      try:
+                          with urlopen(url, timeout=3) as response:
+                              raise AssertionError(f"HTTP inesperado: {response.status}")
+                      except HTTPError as error:
+                          with error:
+                              assert error.code == 401
+                              assert error.headers.get("WWW-Authenticate") == "Bearer"
+                          break
+                      except URLError:
+                          if server.poll() is not None or attempt == 29:
+                              raise
+                          time.sleep(0.5)
+              finally:
+                  if server.poll() is None:
+                      server.terminate()
           '
       - name: Verificar carga ficticia y revisión OCR en PostgreSQL temporal
         run: |
