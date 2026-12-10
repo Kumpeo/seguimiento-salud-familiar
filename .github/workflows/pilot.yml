@@ -94,25 +94,25 @@ jobs:
           import subprocess
           import sys
           import time
-          from urllib.error import HTTPError, URLError
-          from urllib.request import urlopen
+          from http.client import HTTPConnection
 
-          url = "http://127.0.0.1:8000/api/v1/expedientes/preflight-sintetico"
+          path = "/api/v1/expedientes/preflight-sintetico"
           with subprocess.Popen([sys.executable, "-m", "uvicorn", "pilot:app", "--host", "127.0.0.1"]) as server:
               try:
                   for attempt in range(30):
+                      conn = HTTPConnection("127.0.0.1", 8000, timeout=3)
                       try:
-                          with urlopen(url, timeout=3) as response:
-                              raise AssertionError(f"HTTP inesperado: {response.status}")
-                      except HTTPError as error:
-                          with error:
-                              assert error.code == 401, f"Expediente sin sesión: HTTP {error.code}, se esperaba 401"
-                              assert error.headers.get("WWW-Authenticate") == "Bearer", "Falta el desafío Bearer"
+                          conn.request("GET", path)
+                          with conn.getresponse() as response:
+                              assert response.status == 401, f"Expediente sin sesión: HTTP {response.status}, se esperaba 401"
+                              assert response.getheader("WWW-Authenticate") == "Bearer", "Falta el desafío Bearer"
                           break
-                      except URLError:
+                      except ConnectionRefusedError:
                           if server.poll() is not None or attempt == 29:
                               raise
                           time.sleep(0.5)
+                      finally:
+                          conn.close()
               finally:
                   if server.poll() is None:
                       server.terminate()
