@@ -1,12 +1,18 @@
 name: Verificar antivirus documental real
 on:
   pull_request:
-    branches: [piloto-northflank, main]
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   clamav:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -1,8 +1,10 @@
 name: Verificar OCR en español
 on:
   pull_request:
-    branches: [piloto-northflank]
     paths: ['apps/api/document_ocr.py', '.github/workflows/document-ocr.yml']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
