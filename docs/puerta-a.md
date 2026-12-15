@@ -47,12 +47,12 @@ El servidor aplica denegación por defecto y verifica hogar, paciente, recurso, 
 
 | Decisión | Resolución | Pendiente |
 |---|---|---|
-| ADR-001 Alojamiento | **Decidido.** VM de Oracle Cloud Always Free en la región Chile Central (Santiago), con Docker Compose y Caddy para HTTPS. Render y Neon quedan solo para demostraciones sintéticas. | Comprobar que la VM no quede marcada como inactiva y documentar la mudanza a otro servidor desde los respaldos. |
+| ADR-001 Alojamiento | **Decidido (15-dic-2026).** Computador propio de la casa con Docker Compose y Tailscale (HTTPS `*.ts.net`, sin puertos abiertos; acceso privado por defecto, Funnel opcional). Oracle Always Free quedó sin capacidad en Santiago y se mantiene como alternativa documentada. Render y Neon solo para demostraciones sintéticas. | Disco cifrado, arranque automático y mudanza a otro equipo desde los respaldos. |
 | ADR-002 Capacidad | Calcular espacio de originales, crecimiento y copias versionadas a partir del inventario. La VM ofrece hasta 200 GB de disco. | Estimar cantidad, tamaño total y formatos. |
 | ADR-003 Portal médico | **Decidido.** Solo PDF manual en la puesta en marcha. El módulo F5 se mantiene desactivado. | Evaluar su activación después del piloto. |
 | ADR-004 Invitaciones y recuperación | Recuperación de adultos por correo de Keycloak. Sin invitaciones médicas por ahora (ADR-003). | Elegir el servidor de correo gratuito para la recuperación. |
 | ADR-005 Identidad | **Decidido.** Keycloak autoalojado con OIDC, PKCE y MFA TOTP, ya probado en CI y en el piloto local. | Validar expiración, revocación y recuperación con los dispositivos familiares. |
-| ADR-006 a 008 Archivos y nube | Volumen privado cifrado como almacén principal. Importación manual desde OneDrive. Copias cifradas en Oracle Object Storage (Santiago) y Cloudflare R2. | Verificar integridad y restauración antes de conectar nubes. |
+| ADR-006 a 008 Archivos y nube | Volumen privado cifrado como almacén principal. Importación manual desde OneDrive. Copias cifradas con age en OneDrive personal más un segundo destino (disco externo u otra cuenta personal); nunca en cuentas institucionales. | Verificar integridad y restauración antes de conectar nubes. |
 | ADR-009 Representación | Crear permisos explícitos, revocables y revisables, con vencimiento a la mayoría de edad. | Validar la transición con un caso de prueba. |
 | ADR-010 Compartición | Invitaciones nominales, autenticadas, limitadas y revocables. Postergada por ADR-003. | Ninguno para la puesta en marcha. |
 | ADR-011 Integración continua | **Decidido.** Repositorio privado con CI en dos niveles: rápido en cada PR y completo con la etiqueta `ci-completa` o cada semana. | Confirmar el consumo mensual de minutos. |

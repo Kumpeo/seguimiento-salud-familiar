@@ -65,3 +65,18 @@ def test_pilot_route_validates_access_token(pilot, override, expected):
     }
     token = jwt.encode(claims | override, key, algorithm="RS256", headers={"kid": "test-key"})
     assert client.get("/api/v1/expedientes/synthetic", headers={"Authorization": f"Bearer {token}"}).status_code == expected
+
+
+def test_internal_jwks_url_keeps_public_issuer():
+    verifier = TokenVerifier(
+        "https://salud.ejemplo.ts.net:8443/realms/salud-familiar", "2",
+        "http://keycloak:8080/realms/salud-familiar/protocol/openid-connect/certs",
+    )
+    assert verifier.issuer == "https://salud.ejemplo.ts.net:8443/realms/salud-familiar"
+    assert verifier.keys.uri == "http://keycloak:8080/realms/salud-familiar/protocol/openid-connect/certs"
+
+
+@pytest.mark.parametrize("jwks_url", ["ftp://keycloak/certs", "http://user@keycloak/certs", "http:///certs"])
+def test_invalid_jwks_url_is_rejected(jwks_url):
+    with pytest.raises(ValueError, match="llaves"):
+        TokenVerifier(ISSUER, "2", jwks_url)

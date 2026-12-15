@@ -1,0 +1,205 @@
+# Producción en un computador de la casa (Windows, Mac o Linux con Docker).
+# La entrada es Tailscale: HTTPS con nombre *.ts.net, sin abrir puertos del router.
+# Uso (desde la carpeta del repositorio):
+#   docker compose --env-file salud.env -f infra/casa/compose.yaml up -d --build
+# Los datos viven en volúmenes de Docker, que funcionan igual en los tres sistemas.
+name: salud
+
+x-app-image: &app-build
+  context: ../..
+  dockerfile: Dockerfile.pilot
+  args:
+    VITE_SALUD_OIDC_ISSUER: https://${SALUD_HOST:?}:8443/realms/salud-familiar
+    VITE_SALUD_SYNTHETIC_OCR: "1"
+
+x-records-dsn: &records-dsn postgresql://salud:${SALUD_DB_PASSWORD:?}@postgres:5432/salud
+
+networks:
+  interna:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  postgres:
+  documentos:
+  clamav:
+  caddy:
+  tailscale:
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks: [interna]
+    environment:
+      POSTGRES_DB: salud
+      POSTGRES_USER: salud
+      POSTGRES_PASSWORD: ${SALUD_DB_PASSWORD:?}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ../oracle/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "salud", "-d", "salud"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Deja los volúmenes de documentos y firmas a nombre del usuario sin privilegios de la app.
+  permisos:
+    image: busybox:1.37
+    network_mode: none
+    volumes:
+      - documentos:/data/documentos
+      - clamav:/data/clamav
+    command: ["sh", "-c", "chown 65532:65532 /data/documentos /data/clamav && chmod 700 /data/documentos"]
+    restart: "no"
+
+  keycloak:
+    build:
+      context: ../..
+      dockerfile: infra/oracle/Dockerfile.keycloak
+      args:
+        SALUD_APP_ORIGIN: https://${SALUD_HOST:?}
+    restart: unless-stopped
+    networks: [interna]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      KC_HOSTNAME: https://${SALUD_HOST:?}:8443
+      KC_HOSTNAME_ADMIN: http://127.0.0.1:8081
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: 172.30.0.0/24
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=25
+    ports:
+      # Consola administrativa solo desde el mismo computador: http://127.0.0.1:8081/admin/
+      - "127.0.0.1:8081:8080"
+
+  migrate:
+    build: *app-build
+    image: salud-app
+    networks: [interna]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      SALUD_RECORDS_DSN: *records-dsn
+      SALUD_PILOT_HOSTS: ${SALUD_HOST:?}
+    command: ["python", "-m", "apps.api.migrate_records"]
+    restart: "no"
+
+  freshclam:
+    image: salud-app
+    restart: unless-stopped
+    networks: [interna]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      permisos: { condition: service_completed_successfully }
+    volumes:
+      - clamav:/data/clamav
+      - ../oracle/freshclam.conf:/etc/salud/freshclam.conf:ro
+    command: ["freshclam", "--daemon", "--config-file=/etc/salud/freshclam.conf"]
+
+  app:
+    image: salud-app
+    restart: unless-stopped
+    networks: [interna]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      permisos: { condition: service_completed_successfully }
+      keycloak: { condition: service_started }
+    environment:
+      SALUD_PILOT_HOSTS: ${SALUD_HOST:?}
+      SALUD_INTEGRATED_PILOT: "1"
+      SALUD_RECORDS_DSN: *records-dsn
+      SALUD_OIDC_ISSUER: https://${SALUD_HOST:?}:8443/realms/salud-familiar
+      # El nombre *.ts.net no existe dentro de Docker: las llaves se leen por la red interna.
+      SALUD_OIDC_JWKS_URL: http://keycloak:8080/realms/salud-familiar/protocol/openid-connect/certs
+      SALUD_OIDC_MFA_ACR: "2"
+      SALUD_DOCUMENT_STORAGE_DIR: /data/documentos
+      SALUD_DOCUMENT_MAX_BYTES: "10485760"
+      SALUD_CLAMAV_DATABASE_DIR: /data/clamav
+      SALUD_SYNTHETIC_OCR: "1"
+    volumes:
+      - documentos:/data/documentos
+      - clamav:/data/clamav:ro
+
+  # Tailscale entrega el certificado HTTPS y publica 443 (app) y 8443 (identidad)
+  # solo dentro de la red privada de la familia, o en internet con SALUD_ACCESO=publico.
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    networks: [interna]
+    hostname: ${SALUD_TS_NOMBRE:-salud}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${SALUD_TS_NOMBRE:-salud}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/${SALUD_ACCESO:-privado}.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+  # Caddy comparte la red de Tailscale y escucha en HTTP local: 8080 app y 8090 identidad.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on: [tailscale, app, keycloak]
+    environment:
+      SALUD_HOST: ${SALUD_HOST:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+  # Respaldo cifrado automático: si el último tiene más de 23 horas, hace uno nuevo
+  # y lo copia a OneDrive (u otros destinos rclone). Así no se pierde aunque el
+  # computador haya estado apagado a la hora habitual.
+  respaldo:
+    build:
+      context: ../..
+      dockerfile: infra/casa/Dockerfile.respaldo
+    image: salud-respaldo
+    restart: unless-stopped
+    networks: [interna]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      TZ: America/Santiago
+      PGHOST: postgres
+      PGPASSWORD: ${SALUD_DB_PASSWORD:?}
+      SALUD_PG_RUN: env
+      SALUD_CONFIG_DIR: /config
+      SALUD_DATA_DIR: /datos
+      SALUD_RESPALDO_DESTINOS: ${SALUD_RESPALDO_DESTINOS:-}
+      SALUD_RESPALDO_DIAS_REMOTOS: ${SALUD_RESPALDO_DIAS_REMOTOS:-30}
+    volumes:
+      - documentos:/datos/documentos:ro
+      - ${SALUD_RESPALDOS_DIR:?}:/datos/respaldos
+      # Con escritura: rclone guarda ahí la renovación del permiso de OneDrive.
+      - ${SALUD_CONFIG_DIR:?}:/config
+
+  # Solo para restaurar (ver docs/produccion-casa.md):
+  #   docker compose ... --profile restaurar run --rm -v <clave-privada>:/clave.txt:ro restaurar /datos/respaldos/<archivo> /clave.txt
+  restaurar:
+    image: salud-respaldo
+    profiles: [restaurar]
+    networks: [interna]
+    environment:
+      PGHOST: postgres
+      PGPASSWORD: ${SALUD_DB_PASSWORD:?}
+      SALUD_PG_RUN: env
+      SALUD_CONFIG_DIR: /config
+      SALUD_DATA_DIR: /datos
+    volumes:
+      - documentos:/datos/documentos
+      - ${SALUD_RESPALDOS_DIR:?}:/datos/respaldos:ro
+      - ${SALUD_CONFIG_DIR:?}:/config:ro
+    entrypoint: ["/opt/salud/restaurar.sh"]

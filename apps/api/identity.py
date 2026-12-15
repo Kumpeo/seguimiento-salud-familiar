@@ -11,7 +11,7 @@ WEB_CLIENT = "salud-familiar-web"
 
 
 class TokenVerifier:
-    def __init__(self, issuer: str, mfa_acr: str):
+    def __init__(self, issuer: str, mfa_acr: str, jwks_url: str = ""):
         url = urlsplit(issuer)
         if (
             not url.hostname or url.username is not None or url.query or url.fragment
@@ -23,8 +23,18 @@ class TokenVerifier:
         if mfa_acr in {"0", "1"}:
             raise ValueError("Configura un ACR específico del flujo multifactor del piloto")
         self.mfa_acr = mfa_acr
+        # En el servidor de casa el emisor público solo existe dentro de la red privada,
+        # así que las llaves se leen por la red interna de Docker (por ejemplo
+        # http://keycloak:8080/...). El emisor de los tokens se sigue validando igual.
+        if jwks_url:
+            jwks = urlsplit(jwks_url)
+            if (
+                not jwks.hostname or jwks.username is not None or jwks.query or jwks.fragment
+                or jwks.scheme not in {"http", "https"}
+            ):
+                raise ValueError("La URL de llaves OIDC no es válida")
         self.keys = jwt.PyJWKClient(
-            self.issuer + "/protocol/openid-connect/certs", timeout=5
+            jwks_url or self.issuer + "/protocol/openid-connect/certs", timeout=5
         )
 
     def _verified_claims(self, token: str) -> dict[str, Any] | None:

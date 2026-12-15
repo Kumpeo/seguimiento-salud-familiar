@@ -45,7 +45,10 @@ def create_pilot_app():
         raise RuntimeError("Configuración del piloto incompleta: " + ", ".join(missing))
 
     dsn = settings["SALUD_RECORDS_DSN"]
-    verifier = TokenVerifier(settings["SALUD_OIDC_ISSUER"], settings["SALUD_OIDC_MFA_ACR"])
+    verifier = TokenVerifier(
+        settings["SALUD_OIDC_ISSUER"], settings["SALUD_OIDC_MFA_ACR"],
+        environ.get("SALUD_OIDC_JWKS_URL", "").strip(),
+    )
     pilot = FastAPI(title=app.title, version=app.version)
     pilot.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     pilot.add_api_route("/api/v1/health", health, response_model=Health)

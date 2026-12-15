@@ -1,8 +1,8 @@
 # Puerta B · evidencia para usar datos reales
 
-La Puerta B se aprueba cuando la instalación real en Oracle cumple cada control de esta lista. La columna de automatización indica qué ya se prueba en la CI completa (etiqueta `ci-completa`). Lo que falta solo puede comprobarse en la VM.
+La Puerta B se aprueba cuando la instalación real (en el computador de la casa, o en Oracle) cumple cada control de esta lista. La columna de automatización indica qué ya se prueba en la CI completa (etiqueta `ci-completa`). Lo que falta solo puede comprobarse en el servidor real.
 
-**Estado:** pendiente de la instalación en Oracle.
+**Estado:** pendiente de la instalación real. Para el computador de la casa, las rutas y comandos equivalentes están en [produccion-casa.md](produccion-casa.md).
 
 | Aprobación | Responsable | Fecha |
 |---|---|---|
