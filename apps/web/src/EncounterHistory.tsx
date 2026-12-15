@@ -88,7 +88,8 @@ export function EncounterHistory() {
       setRows(body)
       setActivePatient(patient.trim())
       setModule('encuentros')
-      setStatus(body.length ? body.length + ' encuentros registrados' : 'No hay encuentros registrados.')
+      setStatus(body.length === 0 ? 'No hay encuentros registrados.' :
+        body.length === 1 ? '1 encuentro registrado' : `${body.length} encuentros registrados`)
     } catch {
       setStatus('No se pudo consultar el expediente.')
     } finally {
