@@ -19,7 +19,7 @@ Los archivos están en `infra/casa/`. El ensayo se hizo el 15 de diciembre de 20
 ## Requisitos del computador
 
 - **Memoria:** 8 GB de RAM como mínimo; 16 GB es lo ideal. **Disco:** 40 GB libres.
-- **Sistema:** Windows 10 u 11 (con WSL2), macOS o Linux.
+- **Sistema:** Windows 10 u 11 (con WSL2), macOS (Docker Desktop o Colima) o Linux.
 - **Funcionamiento:** encendido todo el día, sin suspensión. Si se apaga, la app queda caída hasta que vuelva, pero no se pierden datos.
 - **Disco cifrado:** BitLocker o Cifrado de dispositivo en Windows, FileVault en Mac, LUKS en Linux.
 
@@ -41,7 +41,26 @@ winget install Docker.DockerDesktop Git.Git FiloSottile.age Rclone.Rclone
 
 - **Energía:** en **Configuración → Sistema → Energía**, deja "Suspender" en **Nunca**.
 
-En Mac o Linux, instala Docker (Desktop o Engine), git, age y rclone con el gestor de paquetes. Los comandos que siguen son los mismos, cambiando las rutas `C:/salud/...` por `~/salud/...`.
+## 1b. Instalar programas (Mac)
+
+Docker Desktop solo soporta las tres últimas versiones de macOS. Los Mac Intel antiguos (por ejemplo un MacBook Air 2019, que llega hasta macOS Sonoma) usan **Colima**, que es gratuito y de código abierto. Instala Homebrew (https://brew.sh) y luego, en Terminal:
+
+```bash
+brew install colima docker docker-compose git age rclone
+mkdir -p ~/.docker/cli-plugins && ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
+colima start --cpu 2 --memory 5 --disk 40
+brew services start colima        # vuelve a levantar Docker al iniciar sesión
+```
+
+Con 8 GB de RAM, 5 GB para Colima deja suficiente para macOS. Con 16 GB, usa `--memory 8`.
+
+**Usar un portátil como servidor:**
+- **Energía:** déjalo siempre enchufado, con la tapa abierta. En **Ajustes del Sistema → Batería → Opciones**, activa **Evitar reposo automático con el adaptador conectado** y **Activar con acceso a la red**. Si la opción no aparece, `sudo pmset -c sleep 0 disksleep 0` hace lo mismo.
+- **Batería:** para que no se hinche por estar siempre al 100%, limita la carga al 80% con AlDente (gratuito).
+- **Disco cifrado:** activa FileVault. Después de un corte de luz alguien tiene que ingresar la contraseña del Mac para que todo vuelva a arrancar, porque FileVault impide el inicio de sesión automático.
+- **Actualizaciones:** activa las actualizaciones de seguridad automáticas en **Ajustes → General → Actualización de software**.
+
+En Mac y Linux los comandos que siguen son los mismos. Cambia las rutas `C:/salud/...` por `/Users/<tu-usuario>/salud/...`, y en `salud.env` usa `SALUD_CONFIG_DIR=/Users/<tu-usuario>/salud/config`. Donde la guía dice PowerShell, usa Terminal. El salto de línea es `\` en vez de `` ` ``, y la clave pública se guarda con `age-keygen -y salud-respaldo-privada.txt > ~/salud/config/respaldo.pub`.
 
 ## 2. Carpetas y código
 
