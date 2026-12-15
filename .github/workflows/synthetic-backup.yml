@@ -22,6 +22,8 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -r apps/api/requirements-dev.txt
+      - name: Probar cifrado y limpieza de restauración
+        run: python -m pytest -q apps/api/test_synthetic_backup.py apps/api/test_snapshot_backup.py
       - name: Restauración aislada de datos y documentos ficticios
         env:
           SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
@@ -137,6 +139,12 @@ jobs:
               check=True,
           )
           dsn = os.environ["SALUD_SEED_DSN"]
+          try:
+              seed_local(dsn, "fake-subject-a", "fake-subject-a")
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Carga inicial aceptó dos cuentas iguales")
           seed_local(dsn, "fake-subject-a", "fake-subject-b")
           with psycopg.connect(dsn) as conn:
               assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
