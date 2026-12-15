@@ -1,0 +1,25 @@
+name: Verificar enlaces del piloto
+on:
+  pull_request:
+    paths: ['README.md', 'docs/**', '.github/workflows/pilot-docs.yml']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          readme = Path("README.md").read_text(encoding="utf-8")
+          links = re.findall(r"\]\((docs/[^)#]+)(?:#[^)]*)?\)", readme)
+          assert links, "No se encontraron enlaces locales a las guías"
+          for link in links:
+              assert Path(link).is_file(), f"Guía inexistente: {link}"
+          PY

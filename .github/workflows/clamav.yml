@@ -1,0 +1,59 @@
+name: Verificar antivirus documental real
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  clamav:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar herramientas oficiales
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y file clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo freshclam --stdout
+          clamscan --version
+      - name: Generar PDF ficticio ordinario y comprobar la validación
+        run: |
+          export SALUD_CI_CLAMAV_SIGNATURES="$(mktemp -d)"
+          cp /var/lib/clamav/*.[cC][vl][dD] "$SALUD_CI_CLAMAV_SIGNATURES/"
+          chmod -R a-w "$SALUD_CI_CLAMAV_SIGNATURES"
+          python -m pip install -r apps/api/requirements-dev.txt
+          python - <<'PY'
+          from io import BytesIO
+          from os import environ
+          from tempfile import TemporaryDirectory
+          from reportlab.pdfgen import canvas
+          from apps.api.document_validation import DocumentValidationUnavailable, validate_document
+
+          sample = BytesIO()
+          pdf = canvas.Canvas(sample)
+          pdf.drawString(72, 720, "Documento ficticio de prueba. Sin datos reales.")
+          pdf.save()
+          sample.seek(0)
+          assert validate_document(sample, "application/pdf")
+          environ["SALUD_CLAMAV_DATABASE_DIR"] = environ["SALUD_CI_CLAMAV_SIGNATURES"]
+          sample.seek(0)
+          assert validate_document(sample, "application/pdf")
+          with TemporaryDirectory() as empty_database:
+              environ["SALUD_CLAMAV_DATABASE_DIR"] = empty_database
+              sample.seek(0)
+              try:
+                  validate_document(sample, "application/pdf")
+              except DocumentValidationUnavailable:
+                  pass
+              else:
+                  raise AssertionError("Se esperaba un fallo de validación sin firmas oficiales")
+          print("ClamAV validó el PDF con firmas oficiales y bloqueó la validación sin firmas.")
+          PY

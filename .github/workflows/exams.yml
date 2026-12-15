@@ -1,0 +1,77 @@
+name: Verificar esquema de exámenes
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  schema:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Verificar órdenes y resultados ficticios
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          python - <<'PY'
+          from datetime import UTC, datetime
+          from decimal import Decimal
+          import os
+          from uuid import uuid4
+          import psycopg
+          from apps.api.exam_repository import ExamOrder, ExamResult, insert_order, insert_result, link_result, unlink_result
+          from apps.api.migrate_records import migrate
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          migrate(dsn)
+          first = ExamOrder(uuid4(), datetime(2026, 1, 1, tzinfo=UTC), "solicitado")
+          result = ExamResult(uuid4(), "Analito ficticio", "declarado", Decimal("1.25"), "unidad")
+          other = ExamResult(uuid4(), "Analito ficticio", "declarado")
+          link = uuid4()
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO record_families VALUES ('fake-family')")
+              for patient in ('fake-record', 'other-record'):
+                  conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES (%s, 'fake-family', true)", (patient,))
+              insert_order(conn, "fake-record", first)
+              insert_result(conn, "fake-record", result)
+              insert_result(conn, "other-record", other)
+              assert conn.execute("SELECT count(*) FROM order_result_links").fetchone()[0] == 0
+              assert conn.execute("SELECT value FROM exam_results WHERE id = %s", (result.id,)).fetchone()[0] == Decimal("1.25")
+              try:
+                  with conn.transaction():
+                      link_result(conn, "fake-record", uuid4(), first.id, other.id, "actor-ficticio")
+              except psycopg.errors.ForeignKeyViolation:
+                  pass
+              else:
+                  raise AssertionError("Una relación entre expedientes fue aceptada")
+              link_result(conn, "fake-record", link, first.id, result.id, "actor-ficticio")
+              assert not unlink_result(conn, "other-record", link, "actor-ficticio")
+              assert unlink_result(conn, "fake-record", link, "actor-ficticio")
+              assert not unlink_result(conn, "fake-record", link, "actor-ficticio")
+              link_result(conn, "fake-record", uuid4(), first.id, result.id, "actor-ficticio")
+              assert conn.execute("SELECT count(*) FROM exam_results").fetchone()[0] == 2
+              assert conn.execute("SELECT count(*) FROM order_result_links WHERE revoked_at IS NOT NULL").fetchone()[0] == 1
+          print("Órdenes y resultados independientes, pertenencia y conservación de vínculos verificadas")
+          PY

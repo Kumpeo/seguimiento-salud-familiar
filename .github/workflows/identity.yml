@@ -1,0 +1,77 @@
+name: Verificar identidad local
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  keycloak:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm --prefix apps/web ci --no-audit --no-fund
+      - name: Preparar navegador de pruebas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr-spa imagemagick fonts-dejavu-core clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo freshclam --stdout
+          command -v file >/dev/null
+          python -m pip install -r apps/api/requirements-dev.txt playwright==1.58.0
+          python -c 'import reportlab'
+          if command -v google-chrome >/dev/null; then
+            python -m playwright install chromium --only-shell
+          else
+            python -m playwright install --with-deps chromium --only-shell
+          fi
+      - name: Arrancar Keycloak y verificar el realm importado
+        env:
+          SALUD_RECORDS_CI_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+          SALUD_SYNTHETIC_OCR: '1'
+          VITE_SALUD_SYNTHETIC_OCR: '1'
+          SALUD_CI_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          export SALUD_KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SALUD_KEYCLOAK_ADMIN_PASSWORD"
+          export SALUD_DOCUMENT_STORAGE_DIR="$(mktemp -d)"
+          trap 'docker compose -f infra/identity/compose.yaml logs --tail 100; docker compose -f infra/identity/compose.yaml down; rm -rf -- "$SALUD_DOCUMENT_STORAGE_DIR"' EXIT
+          docker compose -f infra/identity/compose.yaml up -d
+          issuer=http://127.0.0.1:8080/realms/salud-familiar-piloto
+          curl --fail --silent --show-error --retry 35 --retry-all-errors --retry-delay 2 --max-time 5 "$issuer/.well-known/openid-configuration" -o oidc.json
+          jq -e --arg issuer "$issuer" '.issuer == $issuer and (.code_challenge_methods_supported | index("S256") != null)' oidc.json
+          export SALUD_CI_INITIAL_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$SALUD_CI_INITIAL_PASSWORD"
+          kc() { docker compose -f infra/identity/compose.yaml exec -T keycloak /opt/keycloak/bin/kcadm.sh "$@"; }
+          kc config credentials --server http://127.0.0.1:8080 --realm master --user admin --password "$SALUD_KEYCLOAK_ADMIN_PASSWORD"
+          for user in adulto-a adulto-b; do
+            kc set-password -r salud-familiar-piloto --username "$user" --new-password "$SALUD_CI_INITIAL_PASSWORD" --temporary
+          done
+          export SALUD_CI_OCR_IMAGE="$RUNNER_TEMP/consulta-ficticia.png"
+          convert -size 900x160 xc:white -fill black -font DejaVu-Sans -pointsize 46 -gravity center -annotate 0 'Consulta ficticia' "$SALUD_CI_OCR_IMAGE"
+          python -m infra.identity.check_mfa

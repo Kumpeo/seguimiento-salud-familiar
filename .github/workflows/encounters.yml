@@ -1,0 +1,103 @@
+name: Verificar esquema de encuentros
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  schema:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Verificar migraciones y relaciones ficticias
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          python - <<'PY'
+          import os
+          import uuid
+          import psycopg
+          from apps.api.migrate_records import migrate
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO record_families VALUES ('fake-family')")
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('fake-record', 'fake-family', true)")
+              encounter = uuid.uuid4()
+              conn.execute("INSERT INTO encounters (id, patient_id, occurred_at) VALUES (%s, 'fake-record', now())", (encounter,))
+              count = conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0]
+              try:
+                  with conn.transaction():
+                      conn.execute("INSERT INTO encounters (id, patient_id, occurred_at) VALUES (%s, 'missing-record', now())", (uuid.uuid4(),))
+              except psycopg.errors.ForeignKeyViolation:
+                  pass
+              else:
+                  raise AssertionError("Se aceptó un expediente inexistente")
+          migrate(dsn)
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM salud_schema_migrations").fetchone()[0] == count
+              assert conn.execute("SELECT patient_id FROM encounters WHERE id = %s", (encounter,)).fetchone() == ("fake-record",)
+          print("Migración, integridad referencial y reaplicación verificadas")
+          from apps.api.encounter_repository import Encounter, insert_encounter, list_encounters
+          from datetime import datetime, UTC
+
+          earlier = uuid.UUID(int=1)
+          tied_first = uuid.UUID(int=2)
+          tied_last = uuid.UUID(int=3)
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES ('other-record', 'fake-family', true)")
+              conn.execute("DELETE FROM encounters WHERE id = %s", (encounter,))
+              insert = "INSERT INTO encounters (id, patient_id, occurred_at) VALUES (%s, %s, %s)"
+              for row in (
+                  (tied_first, "fake-record", "2026-01-02T10:00:00Z"),
+                  (earlier, "fake-record", "2026-01-01T10:00:00Z"),
+                  (tied_last, "fake-record", "2026-01-02T10:00:00Z"),
+                  (uuid.UUID(int=4), "other-record", "2026-01-03T10:00:00Z"),
+              ):
+                  conn.execute(insert, row)
+          assert [row.id for row in list_encounters(dsn, "fake-record")] == [tied_last, tied_first, earlier]
+          assert [row.id for row in list_encounters(dsn, "fake-record", limit=1)] == [tied_last]
+          assert list_encounters(dsn, "missing-record") == []
+          print("Aislamiento, orden y límite de encuentros verificados")
+          entry = Encounter(uuid.uuid4(), datetime(2026, 1, 5, tzinfo=UTC), "Área ficticia", None, "Nota ficticia")
+          with psycopg.connect(dsn) as conn:
+              insert_encounter(conn, "fake-record", entry)
+          assert list_encounters(dsn, "fake-record", limit=1) == [entry]
+          assert entry.id not in [row.id for row in list_encounters(dsn, "other-record")]
+
+          rolled_back = Encounter(uuid.uuid4(), entry.occurred_at, None, None, None)
+          with psycopg.connect(dsn) as conn:
+              insert_encounter(conn, "fake-record", rolled_back)
+              conn.rollback()
+          assert rolled_back.id not in [row.id for row in list_encounters(dsn, "fake-record")]
+          with psycopg.connect(dsn) as conn:
+              naive = Encounter(uuid.uuid4(), entry.occurred_at.replace(tzinfo=None), None, None, None)
+              try:
+                  insert_encounter(conn, "fake-record", naive)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Se aceptó una fecha sin zona horaria")
+          print("Persistencia, pertenencia y reversión transaccional verificadas")
+          PY

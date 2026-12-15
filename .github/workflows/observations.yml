@@ -1,0 +1,115 @@
+name: Verificar mediciones
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  schema:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Verificar mediciones y unidades ficticias
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          python - <<'PY'
+          import os
+          from dataclasses import replace
+          from datetime import UTC, datetime
+          from decimal import Decimal
+          from uuid import uuid4
+          import psycopg
+          from apps.api.migrate_records import migrate
+          from apps.api.observation_repository import Observation, insert_observation, list_observations
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          migrate(dsn)
+          with psycopg.connect(dsn) as conn:
+              conn.execute("INSERT INTO record_families VALUES ('synthetic-family')")
+              for patient in ("synthetic-one", "synthetic-two"):
+                  conn.execute("INSERT INTO records (id, family_id, is_minor) VALUES (%s, 'synthetic-family', true)", (patient,))
+              document = uuid4()
+              conn.execute(
+                  "INSERT INTO documents (id, patient_id, storage_key, sha256, mime, size_bytes, source) VALUES (%s, 'synthetic-two', 'ficticio', %s, 'application/pdf', 1, 'ficticio')",
+                  (document, "a" * 64),
+              )
+              earlier = Observation(uuid4(), "magnitud ficticia", Decimal("1.23"), "unidad-a", datetime(2026, 1, 1, tzinfo=UTC))
+              later = replace(earlier, id=uuid4(), measured_at=datetime(2026, 1, 2, tzinfo=UTC))
+              insert_observation(conn, "synthetic-one", later)
+              insert_observation(conn, "synthetic-one", earlier)
+              insert_observation(conn, "synthetic-one", replace(later, id=uuid4(), unit="unidad-b"))
+              insert_observation(conn, "synthetic-two", replace(later, id=uuid4()))
+              try:
+                  with conn.transaction():
+                      insert_observation(conn, "synthetic-one", replace(later, id=uuid4(), source_id=document))
+              except psycopg.errors.ForeignKeyViolation:
+                  pass
+              else:
+                  raise AssertionError("Se aceptó documento de otro expediente")
+          assert list_observations(dsn, "synthetic-one", type=earlier.type, unit="unidad-a") == [earlier, later]
+          assert list_observations(dsn, "synthetic-one", type=earlier.type, unit="unidad-a", limit=1) == [later]
+          assert list_observations(dsn, "inexistente", type=earlier.type, unit="unidad-a") == []
+          with psycopg.connect(dsn) as conn:
+              for invalid in (replace(later, measured_at=later.measured_at.replace(tzinfo=None)), replace(later, value=Decimal("NaN"))):
+                  try:
+                      insert_observation(conn, "synthetic-one", invalid)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError("Se aceptó una medición inválida")
+              rolled_back = replace(later, id=uuid4())
+              insert_observation(conn, "synthetic-one", rolled_back)
+              conn.rollback()
+          assert list_observations(dsn, "synthetic-one", type=earlier.type, unit="unidad-a") == [earlier, later]
+          print("Mediciones, aislamiento, unidades, procedencia, orden y transacciones verificados")
+          from apps.api.reports import ReportRequest, report_sections, render_report
+          from apps.api.resource_audit import insert_resource_audit
+          from apps.api.records import ReadOutcome
+          with psycopg.connect(dsn) as conn:
+              for resource_type in ("observation", "report"):
+                  insert_resource_audit(
+                      conn, subject="fake-subject", patient_id="synthetic-one", resource_type=resource_type,
+                      resource_id=uuid4(), action="create", outcome=ReadOutcome.ALLOWED,
+                  )
+              if conn.execute("SELECT to_regclass('medication_orders')").fetchone()[0] is not None:
+                  conn.execute(
+                      "INSERT INTO medication_uses (id, patient_id, state, declared_by) VALUES (%s, 'synthetic-one', 'no_consumido', 'fake-subject')",
+                      (uuid4(),),
+                  )
+                  conn.execute(
+                      "INSERT INTO medication_acquisitions (id, patient_id, status) VALUES (%s, 'synthetic-one', 'ficticio')",
+                      (uuid4(),),
+                  )
+                  content = dict(report_sections(conn, "synthetic-one", ReportRequest(kind="completo")))
+                  assert any("no_consumido" in line for line in content["Uso declarado de medicamentos"])
+                  assert any("ficticio" in line for line in content["Adquisiciones declaradas (no prueban consumo)"])
+              for kind in ("resumen", "especialidad", "completo"):
+                  payload = ReportRequest(kind=kind, specialty="ficticia" if kind == "especialidad" else None)
+                  sections = report_sections(conn, "synthetic-one", payload)
+                  assert render_report("synthetic-one", payload, sections, datetime.now(UTC)).startswith(b"%PDF-")
+              assert conn.execute("SELECT count(*) FROM resource_audit WHERE resource_type IN ('observation', 'report')").fetchone()[0] == 2
+          print("Auditoría y generación PDF verificadas con datos ficticios")
+          PY

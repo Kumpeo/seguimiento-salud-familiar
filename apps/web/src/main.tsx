@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { EncounterHistory } from './EncounterHistory'
+import { EncounterPreview } from './EncounterPreview'
 import './styles.css'
 
 function App() {
@@ -15,10 +17,10 @@ function App() {
       const health: unknown = await response.json()
       const available = typeof health === 'object' && health !== null
         && 'status' in health && health.status === 'ok'
-        && 'environment' in health && health.environment === 'local'
-      setStatus(available ? 'API local disponible' : 'Respuesta inesperada de la API')
+        && 'environment' in health && (health.environment === 'local' || health.environment === 'pilot')
+      setStatus(available ? 'API disponible' : 'Respuesta inesperada de la API')
     } catch {
-      setStatus('API local no disponible')
+      setStatus('API no disponible')
     } finally {
       setChecking(false)
     }
@@ -27,7 +29,7 @@ function App() {
   return (
     <main>
       <header>
-        <p>Entorno local de desarrollo</p>
+        <p>Entorno de pruebas</p>
         <h1>Seguimiento de<br />Salud Familiar</h1>
         <p>Base técnica para verificar la conexión con el sistema.</p>
       </header>
@@ -36,6 +38,11 @@ function App() {
         <p role="status">{status}</p>
         <button type="button" onClick={checkApi} disabled={checking}>Comprobar conexión</button>
       </section>
+      <EncounterHistory />
+      <details>
+        <summary>Ver cronología de demostración</summary>
+        <EncounterPreview />
+      </details>
     </main>
   )
 }

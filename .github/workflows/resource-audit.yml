@@ -1,0 +1,95 @@
+name: Verificar auditoría de recursos
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  schema:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: salud_ci
+          POSTGRES_USER: salud_ci
+          POSTGRES_PASSWORD: salud_ci_local
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r apps/api/requirements-dev.txt
+      - name: Verificar eventos ficticios de auditoría
+        env:
+          SALUD_RECORDS_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
+        run: |
+          python - <<'PY'
+          import os
+          import uuid
+          import psycopg
+          from apps.api.migrate_records import migrate
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          migrate(dsn)
+          migrate(dsn)
+          resource = uuid.uuid4()
+          insert = """
+              INSERT INTO resource_audit
+              (actor_subject, record_id, resource_type, resource_id, action, outcome)
+              VALUES (%s, %s, %s, %s, %s, %s)
+          """
+          with psycopg.connect(dsn) as conn:
+              for row in (
+                  ("fake-account", "fake-record", "encounter", None, "read", "allowed"),
+                  ("fake-account", "fake-record", "document", resource, "create", "allowed"),
+                  ("fake-account", None, "document", None, "read", "denied"),
+                  (None, None, "encounter", None, "read", "unauthenticated"),
+              ):
+                  conn.execute(insert, row)
+              for row in (
+                  (None, "fake-record", "encounter", None, "read", "allowed"),
+                  ("fake-account", "fake-record", "document", None, "create", "allowed"),
+                  ("fake-account", None, "document", resource, "read", "denied"),
+                  (None, "fake-record", "encounter", None, "read", "unauthenticated"),
+              ):
+                  try:
+                      with conn.transaction():
+                          conn.execute(insert, row)
+                  except psycopg.errors.CheckViolation:
+                      pass
+                  else:
+                      raise AssertionError("Evento inconsistente aceptado")
+              assert conn.execute("SELECT count(*) FROM resource_audit").fetchone() == (4,)
+          from apps.api.records import ReadOutcome
+          from apps.api.resource_audit import insert_resource_audit
+          with psycopg.connect(dsn) as conn:
+              insert_resource_audit(
+                  conn, subject="fake-account", patient_id="fake-record",
+                  resource_type="encounter", resource_id=resource,
+                  action="create", outcome=ReadOutcome.ALLOWED,
+              )
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute(
+                  "SELECT resource_type, action, outcome FROM resource_audit WHERE resource_id = %s AND resource_type = 'encounter'",
+                  (resource,),
+              ).fetchone() == ("encounter", "create", "allowed")
+              insert_resource_audit(
+                  conn, subject="fake-account", patient_id="fake-record",
+                  resource_type="document", resource_id=None,
+                  action="read", outcome=ReadOutcome.ALLOWED,
+              )
+              conn.rollback()
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM resource_audit").fetchone() == (5,)
+          PY

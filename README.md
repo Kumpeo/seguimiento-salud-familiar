@@ -1,10 +1,24 @@
 # Seguimiento de Salud Familiar
 
-Base de desarrollo local F0, historia US-001. La aplicación muestra el estado de conexión de la interfaz React con FastAPI. PostgreSQL está definido para desarrollo en Compose. El contrato disponible es `GET /api/v1/health`, con respuesta `{"status":"ok","environment":"local"}`.
+Aplicación para registrar y consultar el historial de salud de una familia: encuentros médicos, documentos, exámenes, medicación, mediciones e informes PDF. Cada expediente tiene permisos propios y todo acceso queda auditado.
 
-## Ejecutar en Windows
+**Estado:** piloto con datos exclusivamente ficticios. Las fases F0 a F6 y el OCR de V2 están construidos y probados. El uso de datos reales requiere aprobar la [Puerta A](docs/puerta-a.md) y la Puerta B (ver el glosario).
 
-Se necesita Python 3.11 o superior y Node 24. La primera instalación requiere acceso a PyPI y npm.
+## Guías
+
+- [Piloto local integrado](docs/piloto-local-integrado.md). Arranque con PostgreSQL y Keycloak, cuentas ficticias y prueba de acceso por familia.
+- [Piloto sintético en Render y Neon](docs/piloto-render-neon.md). Demostración remota y pasos de aceptación.
+- [Documentos y OCR](docs/documentos-piloto.md). Almacenamiento privado, validación con ClamAV y OCR con revisión humana.
+- [Acceso médico nominal](docs/acceso-medico-sintetico.md). Invitaciones, lectura limitada y revocación (F5).
+- [Respaldo y restauración](docs/respaldo-sintetico.md). Respaldo cifrado y ensayo de restauración (F6).
+- [Revisión de arquitectura y permisos](docs/puerta-a.md). Matriz de permisos, amenazas y decisiones (ADR).
+- Keycloak local: `infra/identity/README.md`.
+
+## Inicio rápido en Windows
+
+Este arranque solo levanta la API básica y la web, sin identidad ni expedientes. Para probar el sistema completo, sigue el [piloto local integrado](docs/piloto-local-integrado.md).
+
+Se necesita Python 3.13 (la versión que usa la CI) y Node 24. La primera instalación requiere acceso a PyPI y npm.
 
 En una terminal, desde la raíz:
 
@@ -18,30 +32,51 @@ En otra terminal:
 
 ```powershell
 Set-Location apps/web
-npm install
+npm ci
 npm run dev
 ```
 
 Abre http://127.0.0.1:5173 y pulsa **Comprobar conexión**. Si Vite encuentra el puerto ocupado, muestra en la terminal el puerto que asignó. FastAPI expone OpenAPI en http://127.0.0.1:8000/docs.
 
-Para iniciar la API con PostgreSQL local como alternativa, arranca Docker, define `SALUD_DEV_DB_PASSWORD` en el entorno con un valor exclusivo de desarrollo y ejecuta `docker compose up --build`. Solo se publica la API en loopback. El endpoint de salud comprueba la API y el servicio PostgreSQL queda preparado para las migraciones del siguiente hito.
+El `compose.yaml` de la raíz levanta la misma API básica en un contenedor y un PostgreSQL vacío, que la API no usa. Requiere definir `SALUD_DEV_DB_PASSWORD` con un valor exclusivo de desarrollo.
 
 ## Pruebas
 
 ```powershell
 .\.venv\Scripts\python -m ruff check apps/api
 .\.venv\Scripts\python -m pytest -q apps/api
+npm --prefix apps/web ci
 npm --prefix apps/web run build
 ```
 
-El flujo de GitHub Actions ejecuta estas comprobaciones al incorporarse el código a un repositorio. Generar y conservar el lockfile de npm con la primera instalación exitosa.
+### Integración continua
 
-## Alcance del hito
+GitHub Actions tiene dos niveles para no superar la cuota gratuita de un repositorio privado:
 
-- F0. Preparación local, contrato de salud, pruebas, CI inicial y revisión de permisos, amenazas e infraestructura.
-- F1. Identidad y MFA, expedientes separados, representación y auditoría tras la aprobación de la Puerta A.
-- F2–F4. Encuentros, archivos privados, cronología, exámenes independientes, prescripción y uso declarado, mediciones e informes PDF.
-- F5–F6. Acceso médico condicionado, respaldo, restauración y verificación de seguridad antes de operar con datos reales.
-- V2. OCR e IA con revisión humana, grabación y transcripción consentidas.
+- **Rápido.** Lint, pruebas unitarias y build web en cada PR y en cada push a `main`. También se revisan los enlaces de la documentación y el OCR cuando cambian esos archivos.
+- **Completo.** Ensayos con PostgreSQL, Keycloak, navegador, ClamAV, contenedor y restauración. Se ejecuta al poner la etiqueta `ci-completa` en un PR, a mano desde la pestaña Actions y cada lunes sobre `main`.
 
-[Revisión de arquitectura y permisos](docs/puerta-a.md)
+Pon la etiqueta `ci-completa` antes de fusionar cambios en identidad, permisos, base de datos, documentos, respaldo o despliegue.
+
+## Fases
+
+- **F0.** Preparación local, contrato de salud, pruebas, CI inicial y revisión de permisos, amenazas e infraestructura.
+- **F1.** Identidad y MFA, expedientes separados, representación y auditoría.
+- **F2 a F4.** Encuentros, archivos privados, cronología, exámenes, prescripción y uso declarado, mediciones e informes PDF.
+- **F5 y F6.** Acceso médico condicionado, respaldo, restauración y verificación de seguridad.
+- **V2.** OCR e IA con revisión humana, y grabación y transcripción consentidas.
+
+## Glosario
+
+| Término | Significado |
+|---|---|
+| F0 a F6, V2 | Fases de desarrollo. V2 agrupa las funciones posteriores al piloto. |
+| Puerta A | Aprobación de la arquitectura, los permisos y los controles mínimos. |
+| Puerta B | Aprobación para usar datos reales, con evidencia de restauración y de pruebas de seguridad. |
+| ADR | Registro de una decisión de arquitectura, numerado en `docs/puerta-a.md`. |
+| RF, RNF | Requisito funcional y requisito no funcional de la especificación. |
+| US | Historia de usuario. |
+| SG | Requisito de seguridad. |
+| CP | Caso de prueba de seguridad (CP-01 a CP-18). |
+| Expediente | Registro de salud de una persona, separado de su cuenta de acceso. |
+| Datos sintéticos o ficticios | Datos inventados para pruebas. Ningún entorno actual admite datos reales. |

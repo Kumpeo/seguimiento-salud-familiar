@@ -1,0 +1,184 @@
+name: Verificar contenedor piloto
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: pilot-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f Dockerfile.pilot -t salud-familiar-pilot .
+      - name: Comprobar herramientas de validación documental
+        run: |
+          docker run --rm --network none salud-familiar-pilot file --version
+          docker run --rm --network none salud-familiar-pilot clamscan --version
+      - name: Verificar que React incorpora el emisor OIDC del piloto
+        run: |
+          set -euo pipefail
+          issuer=https://identidad.example.invalid/realms/salud-familiar-piloto
+          docker build -f Dockerfile.pilot --build-arg "VITE_SALUD_OIDC_ISSUER=$issuer" --build-arg VITE_SALUD_SYNTHETIC_OCR=1 -t salud-familiar-pilot-oidc .
+          docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "$issuer" /app/web/assets
+          docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "Ver revisión guardada" /app/web/assets
+          docker run --rm --network none salud-familiar-pilot-oidc tesseract --list-langs | grep -Fx spa
+          docker run --rm --network none salud-familiar-pilot sh -ec '
+            set -- /app/web/assets/*.js
+            if ! test -s "$1"; then
+              echo "La imagen por defecto no contiene un bundle web"
+              exit 1
+            fi
+            if grep -rFq "Extraer texto" /app/web/assets; then
+              echo "La imagen por defecto expone el control OCR"
+              exit 1
+            else
+              test "$?" -eq 1
+            fi
+          '
+
+      - name: Verificar la interfaz y la API
+        run: |
+          set -euo pipefail
+          docker run -d --name salud-pilot --network host -e SALUD_PILOT_HOSTS=127.0.0.1 -e SALUD_PILOT_DATABASE_URL=postgresql://postgres:pilot-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres salud-familiar-pilot
+          trap 'docker logs salud-pilot; docker rm -f salud-pilot' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --max-time 3 --retry-delay 1 http://127.0.0.1:8000/api/v1/health -o /tmp/salud-pilot-health.json
+          jq -e '.status == "ok" and .environment == "pilot"' /tmp/salud-pilot-health.json
+          curl --fail --silent --show-error http://127.0.0.1:8000/ -o /tmp/salud-pilot.html
+          curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/ready | jq -e '.status == "ok"'
+          estado_demo=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/api/v1/expedientes/preflight-sintetico)
+          test "$estado_demo" = 404
+          grep -q 'Seguimiento de Salud Familiar' /tmp/salud-pilot.html
+          asset=$(grep -oE '/assets/[^"]+\.js' /tmp/salud-pilot.html | head -1)
+          curl --fail --silent --show-error "http://127.0.0.1:8000${asset}" -o /dev/null
+      - name: Comprobar el arranque del piloto clínico
+        run: |
+          docker run --rm --network none \
+            -e SALUD_PILOT_HOSTS=piloto.example.invalid \
+            -e SALUD_INTEGRATED_PILOT=1 \
+            -e SALUD_RECORDS_DSN=postgresql://127.0.0.1/salud_ficticia \
+            -e SALUD_OIDC_ISSUER=https://identidad.example.invalid/realms/piloto \
+            -e SALUD_OIDC_MFA_ACR=2 \
+            salud-familiar-pilot python -c 'from pilot import app; assert any(route.path == "/api/v1/expedientes/{patient_id}" for route in app.routes)'
+      - name: Verificar readiness integrado con PostgreSQL
+        run: |
+          docker run --rm --network host \
+            -e SALUD_PILOT_HOSTS=127.0.0.1 \
+            -e SALUD_INTEGRATED_PILOT=1 \
+            -e SALUD_RECORDS_DSN=postgresql://postgres:pilot-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres \
+            -e SALUD_OIDC_ISSUER=https://identidad.example.invalid/realms/piloto \
+            -e SALUD_OIDC_MFA_ACR=2 \
+            salud-familiar-pilot python -c '
+          import os
+          from pilot import readiness
+          from apps.api.migrate_records import migrate
+          
+          before = readiness().status_code
+          assert before == 503, f"Disponibilidad antes de migrar: HTTP {before}, se esperaba 503"
+          migrate(os.environ["SALUD_RECORDS_DSN"])
+          after = readiness().status_code
+          assert after == 200, f"Disponibilidad después de migrar: HTTP {after}, se esperaba 200"
+
+          import subprocess
+          import sys
+          import time
+          from http.client import HTTPConnection
+
+          path = "/api/v1/expedientes/preflight-sintetico"
+          with subprocess.Popen([sys.executable, "-m", "uvicorn", "pilot:app", "--host", "127.0.0.1"]) as server:
+              try:
+                  for attempt in range(30):
+                      conn = HTTPConnection("127.0.0.1", 8000, timeout=3)
+                      try:
+                          conn.request("GET", path)
+                          with conn.getresponse() as response:
+                              assert response.status == 401, f"Expediente sin sesión: HTTP {response.status}, se esperaba 401"
+                              assert response.getheader("WWW-Authenticate") == "Bearer", "Falta el desafío Bearer"
+                          break
+                      except ConnectionRefusedError:
+                          if server.poll() is not None or attempt == 29:
+                              raise
+                          time.sleep(0.5)
+                      finally:
+                          conn.close()
+              finally:
+                  if server.poll() is None:
+                      server.terminate()
+
+          import psycopg
+
+          with psycopg.connect(os.environ["SALUD_RECORDS_DSN"]) as conn:
+              rows = conn.execute("SELECT actor_subject, record_id, outcome FROM record_read_audit").fetchall()
+          assert rows == [(None, None, "unauthenticated")], "Se esperaba un único rechazo auditado sin actor ni expediente"
+          '
+      - name: Verificar carga ficticia y revisión OCR en PostgreSQL temporal
+        run: |
+          docker run --rm --network host \
+            --mount "type=bind,source=$PWD/infra/local,target=/app/infra/local,readonly" \
+            -e SALUD_RECORDS_DSN=postgresql://postgres:pilot-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres \
+            salud-familiar-pilot python -c '
+          import os
+          import psycopg
+          from uuid import uuid4
+
+          from fastapi.security import HTTPAuthorizationCredentials
+
+          from apps.api.access_policy import Patient
+          from apps.api.document_repository import DocumentMetadata, insert_document
+          from apps.api.documents import OcrReviewInput, document_router
+          from apps.api.records import RecordAccess
+          from infra.local.seed import seed_synthetic
+
+          dsn = os.environ["SALUD_RECORDS_DSN"]
+          seed_synthetic(dsn, "subject-a", "subject-b")
+          try:
+              seed_synthetic(dsn, "subject-a", "subject-b")
+          except ValueError as error:
+              assert "ya contiene expedientes" in str(error)
+          else:
+              raise AssertionError("La segunda carga debió rechazarse")
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute("SELECT count(*) FROM records").fetchone() == (4,)
+              assert conn.execute("SELECT count(*) FROM encounters").fetchone() == (4,)
+              patient = Patient("adulto-ficticio-a", "familia-ficticia-a", False, "subject-a")
+              doc_id = uuid4()
+              insert_document(conn, patient.id, uuid4().hex, DocumentMetadata(
+                  doc_id, "a" * 64, "image/png", 20, "ficticio", None,
+              ))
+
+          access = RecordAccess(patient.family_id, patient)
+          router = document_router(dsn, lambda value: value, lambda *_: access, enable_ocr=True)
+          endpoint = next(route.endpoint for route in router.routes if route.path.endswith("/ocr/reviews"))
+          response = endpoint(
+              patient.id, doc_id, OcrReviewInput(text="Consulta ficticia revisada"),
+              HTTPAuthorizationCredentials(scheme="Bearer", credentials="subject-a"),
+          )
+          assert response.status_code == 201
+          with psycopg.connect(dsn) as conn:
+              assert conn.execute(
+                  "SELECT reviewed_by, reviewed_text FROM document_ocr_reviews WHERE document_id = %s",
+                  (doc_id,),
+              ).fetchall() == [("subject-a", "Consulta ficticia revisada")]
+              assert conn.execute(
+                  "SELECT actor_subject, action, outcome FROM resource_audit WHERE resource_id = %s",
+                  (doc_id,),
+              ).fetchall() == [("subject-a", "create", "allowed")]
+          '
