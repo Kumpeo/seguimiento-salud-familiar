@@ -1,8 +1,10 @@
 name: Verificar enlaces del piloto
 on:
   pull_request:
-    branches: [piloto-northflank]
     paths: ['README.md', 'docs/**', '.github/workflows/pilot-docs.yml']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

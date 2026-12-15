@@ -1,13 +1,20 @@
 name: Verificar destino de la carga sintética
 on:
   pull_request:
-    branches: [piloto-northflank]
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 
 jobs:
   seed-destination:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

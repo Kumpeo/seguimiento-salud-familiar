@@ -53,3 +53,24 @@ El rechazo de un tipo declarado que no coincide con los bytes y la indisponibili
 - Selecciona **Ver revisión guardada** para comprobar que se recupera la versión confirmada y que corresponde al original.
 
 El [ensayo de navegador con MFA, ClamAV y PostgreSQL temporal](https://github.com/Kumpeo/seguimiento-salud-familiar/actions/runs/47339689739) carga una imagen ficticia desde la interfaz, verifica que la vista previa no se guarde y comprueba la confirmación y recuperación de la revisión. Queda repetir el ensayo en Render con la base dedicada de Neon y el almacenamiento privado del piloto.
+
+## Ensayo independiente del bucket privado en OCI
+
+Este ensayo usa un bucket existente, dedicado al piloto, en Chile Central (Santiago). La aplicación sigue usando el almacenamiento descrito arriba. Una prueba satisfactoria de OCI acredita el bucket y el acceso del operador, y la integración con la aplicación requiere su propia prueba.
+
+1. En **Storage → Object Storage & Archive Storage → Buckets**, seleccionar el compartimento del piloto. Abrir el bucket y comprobar que su visibilidad sea **Private**.
+2. Crear localmente un archivo de texto pequeño con contenido ficticio, por ejemplo `Prueba sintética de almacenamiento de Salud Familiar`. Elegir un nombre de objeto único y subir el archivo desde la página del bucket.
+3. Descargar ese mismo objeto desde el panel y comparar el SHA-256 del original y de la descarga. Guarda la descarga con un nombre distinto en la misma carpeta local, sin sobrescribir el original. Luego compara ambos archivos desde esa carpeta en PowerShell:
+
+   ```powershell
+   $original = Get-FileHash -LiteralPath '.\ejemplo-ficticio.txt' -Algorithm SHA256 -ErrorAction Stop
+   $descarga = Get-FileHash -LiteralPath '.\ejemplo-ficticio-descargado.txt' -Algorithm SHA256 -ErrorAction Stop
+   if ($original.Hash -ne $descarga.Hash) { throw 'La descarga difiere del archivo original.' }
+   'Coinciden los SHA-256 del original y la descarga.'
+   ```
+
+   Ajusta los nombres a los dos archivos de la prueba. Registra la coincidencia solo después de ejecutar la comparación.
+
+4. Registrar región, visibilidad, resultado de la carga y descarga y coincidencia del hash. Excluir credenciales, enlaces de acceso y datos personales del registro. Eliminar el objeto de prueba únicamente si se creó para este ensayo y puede identificarse con certeza.
+
+[Documentación de Oracle sobre buckets](https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/managingbuckets_topic-To_get_a_list_of_buckets_concept.htm).

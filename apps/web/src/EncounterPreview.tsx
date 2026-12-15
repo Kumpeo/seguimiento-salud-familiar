@@ -31,7 +31,7 @@ export function EncounterPreview() {
         <option value="">Todas</option>
         {specialties.map(value => <option key={value}>{value}</option>)}
       </select>
-      <p role="status">{visible.length} encuentros</p>
+      <p role="status">{visible.length === 1 ? '1 encuentro' : `${visible.length} encuentros`}</p>
       <ol className="encounter-list">
         {visible.map(item => (
           <li key={item.id}>

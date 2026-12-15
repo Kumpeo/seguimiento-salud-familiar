@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
@@ -13,9 +14,18 @@ class SinRedirecciones(HTTPRedirectHandler):
 
 
 def url_https(value):
-    url = urlsplit(value)
-    if url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment:
-        raise argparse.ArgumentTypeError("Se requiere una URL HTTPS sin credenciales, consulta ni fragmento.")
+    mensaje = "Se requiere una URL HTTPS válida sin credenciales, consulta ni fragmento."
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        port = url.port
+    except ValueError:
+        raise argparse.ArgumentTypeError(mensaje) from None
+
+    if port == 0 or any(char.isspace() for char in value):
+        raise argparse.ArgumentTypeError(mensaje)
+    if url.scheme != "https" or not host or url.username is not None or "?" in value or "#" in value:
+        raise argparse.ArgumentTypeError(mensaje)
     return value.rstrip("/")
 
 
@@ -37,22 +47,24 @@ def comprobar_ruta_protegida(url):
         with error:
             desafio = error.headers.get("WWW-Authenticate", "").split()
             return error.code == 401 and bool(desafio) and desafio[0].lower() == "bearer"
-    except (OSError, ValueError):
+    except (HTTPException, OSError, ValueError):
         return False
 
 
 def comprobar(app, issuer, leer=leer_json, verificar_ruta=comprobar_ruta_protegida):
     controles = (
-        ("API", app + "/api/v1/health", "environment", "pilot"),
-        ("Base configurada", app + "/api/v1/ready", "status", "ok"),
-        ("Emisor de identidad", issuer + "/.well-known/openid-configuration", "issuer", issuer),
+        ("API", app + "/api/v1/health", {"environment": "pilot", "status": "ok"}),
+        ("Base configurada", app + "/api/v1/ready", {"status": "ok"}),
+        ("Emisor de identidad", issuer + "/.well-known/openid-configuration", {"issuer": issuer}),
     )
     correcto = True
-    for nombre, url, campo, esperado in controles:
+    for nombre, url, esperado in controles:
         try:
             resultado = leer(url)
-            valido = isinstance(resultado, dict) and resultado.get(campo) == esperado
-        except (OSError, ValueError):
+            valido = isinstance(resultado, dict) and all(
+                resultado.get(campo) == valor for campo, valor in esperado.items()
+            )
+        except (HTTPException, OSError, ValueError):
             valido = False
         print(f"{nombre}: {'OK' if valido else 'FALLÓ'}")
         correcto = correcto and valido

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { beginLogin, finishLogin, hasIdentity } from './pilotIdentity'
+import { beginLogin, endIdentitySession, finishLogin, hasIdentity } from './pilotIdentity'
 import { moduleLabels, PatientModules } from './PatientModules'
 import type { Module } from './PatientModules'
 import type { Session } from './pilotIdentity'
@@ -88,7 +88,8 @@ export function EncounterHistory() {
       setRows(body)
       setActivePatient(patient.trim())
       setModule('encuentros')
-      setStatus(body.length ? body.length + ' encuentros registrados' : 'No hay encuentros registrados.')
+      setStatus(body.length === 0 ? 'No hay encuentros registrados.' :
+        body.length === 1 ? '1 encuentro registrado' : `${body.length} encuentros registrados`)
     } catch {
       setStatus('No se pudo consultar el expediente.')
     } finally {
@@ -121,6 +122,10 @@ export function EncounterHistory() {
           <input id="patient-id" required maxLength={128} disabled={busy} value={patient} onChange={event => { setPatient(event.target.value); setActivePatient(''); setRows([]); setStatus('') }} />
           <button type="submit" disabled={busy || !patient.trim()}>Consultar encuentros</button>
           <button type="button" disabled={busy} onClick={clearSession}>Cerrar sesión local</button>
+          <button type="button" disabled={busy} onClick={() => {
+            clearSession()
+            endIdentitySession()
+          }}>Cambiar de cuenta</button>
         </form>
       )}
       <p role="status">{status}</p>

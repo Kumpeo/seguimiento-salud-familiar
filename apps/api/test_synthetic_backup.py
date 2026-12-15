@@ -5,6 +5,7 @@ import json
 import pytest
 from cryptography.fernet import Fernet
 
+from apps.api import synthetic_backup
 from apps.api.synthetic_backup import BackupContents, BackupError, decrypt_backup, encrypt_backup
 
 
@@ -45,3 +46,27 @@ def test_invalid_inner_manifest_rejected():
 def test_empty_database_rejected():
     with pytest.raises(BackupError):
         encrypt_backup(BackupContents(b"", {}), Fernet.generate_key())
+
+
+def test_encrypt_backup_rejects_oversized_encrypted_package(monkeypatch):
+    monkeypatch.setattr(synthetic_backup, "MAX_ENCRYPTED_BYTES", 1536)
+    contents = BackupContents(b"base ficticia", {f"{i:032x}": b"x" for i in range(20)})
+
+    with pytest.raises(BackupError, match="supera el límite"):
+        encrypt_backup(contents, Fernet.generate_key())
+
+
+def test_encrypted_package_limit_is_inclusive(monkeypatch):
+    contents = BackupContents(b"base ficticia", {"documento-ficticio": b"archivo"})
+    key = Fernet.generate_key()
+    token = encrypt_backup(contents, key)
+
+    monkeypatch.setattr(synthetic_backup, "MAX_ENCRYPTED_BYTES", len(token))
+    assert len(encrypt_backup(contents, key)) == len(token)
+    assert decrypt_backup(token, key) == contents
+
+    monkeypatch.setattr(synthetic_backup, "MAX_ENCRYPTED_BYTES", len(token) - 1)
+    with pytest.raises(BackupError, match="supera el límite"):
+        encrypt_backup(contents, key)
+    with pytest.raises(BackupError, match="supera el límite"):
+        decrypt_backup(token, key)

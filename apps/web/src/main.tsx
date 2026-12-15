@@ -39,7 +39,10 @@ function App() {
         <button type="button" onClick={checkApi} disabled={checking}>Comprobar conexión</button>
       </section>
       <EncounterHistory />
-      <EncounterPreview />
+      <details>
+        <summary>Ver cronología de demostración</summary>
+        <EncounterPreview />
+      </details>
     </main>
   )
 }

@@ -1,10 +1,18 @@
 name: Verificar cronología web
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   preview:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-completa')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: npm --prefix apps/web install
+      - run: npm --prefix apps/web ci
       - run: npm --prefix apps/web run build
       - run: |
           python -m pip install playwright==1.58.0
@@ -33,6 +41,8 @@ jobs:
               browser = playwright.chromium.launch()
               page = browser.new_page(viewport={"width": 375, "height": 812})
               page.goto("http://127.0.0.1:5173/")
+              expect(page.locator("section[aria-labelledby=encounters-title]")).to_be_hidden()
+              page.get_by_text("Ver cronología de demostración", exact=True).click()
               section = page.get_by_role("region", name="Cronología de encuentros")
               expect(section.get_by_text("Expediente de ejemplo", exact=False)).to_be_visible()
               expect(section.get_by_role("listitem")).to_have_count(2)
@@ -40,7 +50,7 @@ jobs:
               expect(section.get_by_role("listitem").first).to_contain_text("Medicina general")
               section.get_by_label("Especialidad").select_option("Medicina general")
               expect(section.get_by_role("listitem")).to_have_count(1)
-              expect(section.get_by_role("status")).to_have_text("1 encuentros")
+              expect(section.get_by_role("status")).to_have_text("1 encuentro")
               section.get_by_label("Especialidad").select_option("")
               expect(section.get_by_role("listitem")).to_have_count(2)
               assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -51,6 +61,7 @@ jobs:
                   query = parse_qs(urlparse(route.request.url).query)
                   assert query["code_challenge_method"] == ["S256"]
                   assert query["acr_values"] == ["2"]
+                  assert query["prompt"] == ["login"]
                   target = "http://127.0.0.1:5173/?" + urlencode({
                       "code": "codigo-ficticio", "state": query["state"][0],
                   })
@@ -76,6 +87,7 @@ jobs:
               history.get_by_label("Identificador del expediente ficticio").fill("ejemplo")
               history.get_by_role("button", name="Consultar encuentros").click()
               expect(history.get_by_text("Consulta ficticia")).to_be_visible()
+              expect(history.get_by_role("status")).to_have_text("1 encuentro registrado")
               workspace = page.get_by_role("region", name="Expediente autorizado")
               expect(workspace.get_by_text("Paciente activo:", exact=False)).to_be_visible()
 
@@ -183,6 +195,22 @@ jobs:
               expect(workspace).to_have_count(0)
               history.get_by_role("button", name="Cerrar sesión local").click()
               expect(history.get_by_label("Identificador del expediente ficticio")).to_have_count(0)
+              history.get_by_role("button", name="Iniciar sesión en piloto").click()
+              expect(history.get_by_label("Identificador del expediente ficticio")).to_be_visible()
+              expect(history.get_by_text("Consulta ficticia")).to_have_count(0)
               assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+              requests = []
+              def logout(route):
+                  query = parse_qs(urlparse(route.request.url).query)
+                  assert query == {"client_id": ["salud-familiar-web"],
+                                   "post_logout_redirect_uri": ["http://127.0.0.1:5173/"]}
+                  requests.append(True)
+                  route.fulfill(status=302, headers={"location": "http://127.0.0.1:5173/"})
+
+              page.route("http://127.0.0.1:8080/**/logout?*", logout)
+              history.get_by_role("button", name="Cambiar de cuenta").click()
+              expect(history.get_by_role("button", name="Iniciar sesión en piloto")).to_be_visible()
+              assert requests == [True]
+              expect(history.get_by_label("Identificador del expediente ficticio")).to_have_count(0)
               browser.close()
           PY
