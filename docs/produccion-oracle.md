@@ -84,7 +84,7 @@ secret_access_key = <secreto>
 Después crea `/srv/salud/config/respaldo.env` con una sola línea:
 
 ```bash
-SALUD_RESPALDO_DESTINOS="oci:salud-respaldos r2:salud-respaldos"
+SALUD_RESPALDO_DESTINOS="oci:seguimiento-salud-familiar r2:salud-respaldos"
 ```
 
 Cada bucket debe ser privado. En OCI, la Customer Secret Key se crea en tu perfil de usuario.
@@ -136,7 +136,7 @@ sudo systemctl start salud-respaldo.service      # primer respaldo manual
 sudo journalctl -u salud-respaldo.service -n 20
 ```
 
-El respaldo corre a diario a las 03:30. Guarda 7 copias locales y 90 días en cada destino, todo cifrado con age.
+El respaldo corre a diario a las 03:30. Guarda 7 copias locales y 30 días en cada destino, todo cifrado con age. Con la capa gratuita de 10 GB de Object Storage, 30 respaldos completos caben mientras cada uno pese menos de unos 300 MB. Para cambiar el plazo, agrega `SALUD_RESPALDO_DIAS_REMOTOS` en `respaldo.env`.
 
 **Ensayo de restauración (requisito de la Puerta B).** En una VM nueva, o en la misma con otras carpetas:
 
