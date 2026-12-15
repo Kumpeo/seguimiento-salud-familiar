@@ -14,6 +14,7 @@ Aplicación para registrar y consultar el historial de salud de una familia: enc
 - [Acceso médico nominal](docs/acceso-medico-sintetico.md). Invitaciones, lectura limitada y revocación (F5).
 - [Respaldo y restauración](docs/respaldo-sintetico.md). Respaldo cifrado y ensayo de restauración (F6).
 - [Revisión de arquitectura y permisos](docs/puerta-a.md). Matriz de permisos, amenazas y decisiones (ADR).
+- [Puerta B](docs/puerta-b.md). Controles y evidencia para empezar a usar datos reales.
 - Keycloak local: `infra/identity/README.md`.
 
 ## Inicio rápido en Windows
