@@ -1,13 +1,13 @@
-# Piloto F0 en Render y Neon
+# Piloto sintético en Render y Neon
 
-Render sirve React y FastAPI bajo la misma URL por HTTPS. Neon aloja PostgreSQL en Oregon para las pruebas sintéticas. El proyecto de Northflank separado quedó descartado por el límite de proyectos gratuitos del equipo.
+Render sirve React y FastAPI bajo la misma URL por HTTPS. Neon aloja PostgreSQL en Oregon para las pruebas sintéticas. Este entorno es solo para demostraciones con datos ficticios: el plan gratuito de Render no conserva archivos entre reinicios. El alojamiento elegido para datos reales es una VM de Oracle Cloud Always Free.
 
 ## Configuración del servicio
 
 | Parámetro | Valor |
 |---|---|
 | Repositorio | `Kumpeo/seguimiento-salud-familiar` |
-| Rama | `piloto-northflank` |
+| Rama | `main`. Si el servicio todavía apunta a `piloto-northflank`, cambiarlo en Render. |
 | Dockerfile | `./Dockerfile.pilot`, contexto en la raíz |
 | Región de Render | Oregon |
 | Región de Neon | AWS US West 2 (Oregon) |
@@ -52,7 +52,7 @@ Para la aceptación en Render, repetir los pasos contra el SHA desplegado y regi
 
 ### Servicio de identidad del piloto
 
-- Crear un Web Service separado para Keycloak. Usar la rama `piloto-northflank`, el contexto en la raíz y el Dockerfile `infra/identity/Dockerfile.render`. La compilación equivalente es `docker build -f infra/identity/Dockerfile.render .`.
+- Crear un Web Service separado para Keycloak. Usar la rama `main`, el contexto en la raíz y el Dockerfile `infra/identity/Dockerfile.render`. La compilación equivalente es `docker build -f infra/identity/Dockerfile.render .`.
 - En **Settings → Health Checks** de ese servicio, usar `/realms/salud-familiar-piloto/.well-known/openid-configuration`. Así Render comprueba que el realm importado responde antes de dirigir tráfico.
 - Configurar `PORT=8080` en Render y `KC_HTTP_PORT=8080` en Keycloak para que ambos usen el mismo puerto HTTP interno.
 - Configurar `KC_HOSTNAME` con la URL HTTPS de identidad y `KC_DB_URL`, `KC_DB_USERNAME` y `KC_DB_PASSWORD` para un PostgreSQL dedicado a Keycloak. Para Neon, usar `jdbc:postgresql://HOST-DIRECTO:5432/BASE-DE-IDENTIDAD?sslmode=verify-full` en `KC_DB_URL`. Introducir el usuario y la contraseña por separado desde el panel.

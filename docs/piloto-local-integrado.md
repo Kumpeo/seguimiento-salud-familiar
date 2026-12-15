@@ -7,7 +7,7 @@ F0 de Render continúa siendo una verificación de conectividad independiente.
 ## Requisitos
 
 Docker Compose, Python 3.11 o superior y Node 24. Ejecutar desde la raíz del
-repositorio, rama `piloto-northflank`. No usar esta configuración con datos reales.
+repositorio, rama `main`. No usar esta configuración con datos reales.
 
 ## Levantar servicios en Windows (PowerShell)
 
@@ -63,7 +63,7 @@ la aplicación. El entorno de desarrollo queda restringido a loopback.
 En otra terminal PowerShell:
 
 ```powershell
-npm --prefix apps/web install
+npm --prefix apps/web ci
 npm --prefix apps/web run dev -- --port 5173 --strictPort
 ```
 
