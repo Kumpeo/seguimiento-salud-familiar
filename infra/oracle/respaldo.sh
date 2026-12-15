@@ -17,8 +17,8 @@ ENV_FILE=$CONFIG_DIR/salud.env
 RECIPIENT=$CONFIG_DIR/respaldo.pub
 OUT_DIR=$DATA_DIR/respaldos
 KEEP_LOCAL=${SALUD_RESPALDO_LOCALES:-7}
-KEEP_REMOTE_DAYS=${SALUD_RESPALDO_DIAS_REMOTOS:-90}
-# Destinos rclone separados por espacios, por ejemplo: "oci:salud-respaldos r2:salud-respaldos"
+KEEP_REMOTE_DAYS=${SALUD_RESPALDO_DIAS_REMOTOS:-30}
+# Destinos rclone separados por espacios, por ejemplo: "oci:seguimiento-salud-familiar r2:salud-respaldos"
 DESTINATIONS=${SALUD_RESPALDO_DESTINOS:-}
 if [[ -z ${SALUD_PG_RUN:-} ]]; then
   PG_RUN=(docker compose --env-file "$ENV_FILE" -f "$REPO_DIR/infra/oracle/compose.yaml" exec -T postgres)
