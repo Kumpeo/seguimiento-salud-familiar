@@ -259,4 +259,4 @@ with ThreadingHTTPServer(("127.0.0.1", 5173), CallbackHandler) as server:
         server.shutdown()
 
 # El puerto del callback debe estar libre antes de iniciar Vite.
-check_web("adulto-a", first[3], first[4], first[5], totp)
+check_web("adulto-a", first[3], first[4], first[5], totp, ("adulto-b", *second[3:6]))

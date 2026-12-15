@@ -34,8 +34,14 @@ export async function beginLogin() {
   const params = new URLSearchParams({
     client_id: clientId, redirect_uri: callback, response_type: 'code',
     scope: 'openid', code_challenge: challenge, code_challenge_method: 'S256',
-    state, acr_values: '2',
+    state, acr_values: '2', prompt: 'login',
   })
+  window.location.assign(endpoint + '?' + params)
+}
+
+export function endIdentitySession() {
+  const endpoint = issuer() + '/protocol/openid-connect/logout'
+  const params = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: callback })
   window.location.assign(endpoint + '?' + params)
 }
 

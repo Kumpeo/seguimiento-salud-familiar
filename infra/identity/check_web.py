@@ -26,7 +26,7 @@ def wait_ready(process, url):
     raise RuntimeError("El proceso del piloto no respondió")
 
 
-def check_web(user, password, otp_secret, previous_step, make_totp):
+def check_web(user, password, otp_secret, previous_step, make_totp, second_login):
     api = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "apps.api.main:create_pilot_app", "--factory",
          "--host", "127.0.0.1", "--port", "8000", "--no-access-log"],
@@ -131,7 +131,35 @@ def check_web(user, password, otp_secret, previous_step, make_totp):
                 with page.expect_download(timeout=20000) as download:
                     page.get_by_role("button", name="Generar y descargar PDF").click()
                 assert Path(download.value.path()).read_bytes().startswith(b"%PDF-")
-                page.get_by_role("button", name="Cerrar sesión local").click()
+                page.get_by_role("button", name="Cambiar de cuenta").click()
+                page.locator("#kc-logout").click()
+                page.wait_for_url("http://127.0.0.1:5173/")
+                expect(nav).not_to_be_visible()
+                page.get_by_role("button", name="Iniciar sesión en piloto").click()
+                expect(page.locator("#username")).to_be_visible()
+                expect(page.locator("#password")).to_be_visible()
+                second_user, second_password, second_secret, second_step = second_login
+                page.locator("#username").fill(second_user)
+                page.locator("#password").fill(second_password)
+                page.locator("#kc-login").click()
+                expect(page.locator("#otp")).to_be_visible()
+                while int(time.time()) // 30 <= second_step:
+                    time.sleep(1)
+                code, _ = make_totp(second_secret)
+                page.locator("#otp").fill(code)
+                page.locator("#kc-login").click()
+                patient = page.get_by_label("Identificador del expediente ficticio")
+                expect(patient).to_be_visible(timeout=20000)
+                patient.fill("5-sin-permiso")
+                page.get_by_role("button", name="Consultar encuentros").click()
+                expect(page.get_by_text("Expediente autorizado")).to_be_visible()
+                nav.get_by_role("button", name="Informes").click()
+                with page.expect_download(timeout=20000) as second_download:
+                    page.get_by_role("button", name="Generar y descargar PDF").click()
+                assert Path(second_download.value.path()).read_bytes().startswith(b"%PDF-")
+                patient.fill("2-otra-familia")
+                page.get_by_role("button", name="Consultar encuentros").click()
+                expect(history.get_by_role("status")).to_have_text("Expediente no disponible para esta sesión.")
                 expect(nav).not_to_be_visible()
             browser.close()
     finally:
