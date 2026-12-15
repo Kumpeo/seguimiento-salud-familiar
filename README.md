@@ -9,6 +9,7 @@ Aplicación para registrar y consultar el historial de salud de una familia: enc
 - [Piloto local integrado](docs/piloto-local-integrado.md). Arranque con PostgreSQL y Keycloak, cuentas ficticias y prueba de acceso por familia.
 - [Piloto sintético en Render y Neon](docs/piloto-render-neon.md). Demostración remota y pasos de aceptación.
 - [Documentos y OCR](docs/documentos-piloto.md). Almacenamiento privado, validación con ClamAV y OCR con revisión humana.
+- [Hogar, permisos, anulación y exportación](docs/hogar-y-permisos.md). Alta inicial, administración desde la web y reglas de cada permiso.
 - [Acceso médico nominal](docs/acceso-medico-sintetico.md). Invitaciones, lectura limitada y revocación (F5).
 - [Respaldo y restauración](docs/respaldo-sintetico.md). Respaldo cifrado y ensayo de restauración (F6).
 - [Revisión de arquitectura y permisos](docs/puerta-a.md). Matriz de permisos, amenazas y decisiones (ADR).

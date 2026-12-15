@@ -43,3 +43,13 @@ dd { margin: .2rem 0; overflow-wrap: anywhere; }
 .series-chart svg { width: 100%; height: auto; color: #175747; }
 
 .report-preview { width: 100%; min-height: 24rem; border: 1px solid #becbc0; display: block; margin-bottom: .75rem; }
+
+fieldset { display: grid; gap: .4rem; border: 1px solid #becbc0; border-radius: .25rem; padding: .75rem; }
+fieldset label { display: flex; gap: .5rem; align-items: center; }
+input[type="checkbox"] { width: auto; }
+.household-records { padding-left: 1.2rem; }
+.household-records li { margin-bottom: .75rem; overflow-wrap: anywhere; }
+.household h3 { margin: 1.25rem 0 .5rem; font-size: 1.05rem; }
+.void-form { border-left: 3px solid #a8553c; padding-left: .75rem; }
+.audit-table { width: 100%; border-collapse: collapse; font-size: .9rem; display: block; overflow-x: auto; }
+.audit-table th, .audit-table td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #becbc0; }

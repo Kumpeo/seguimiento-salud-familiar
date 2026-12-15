@@ -185,6 +185,124 @@ function RecordList({ rows, fields, action }: {
   </li>)}</ol>
 }
 
+const voidable: Record<string, string> = {
+  'exam-orders': 'exam_orders', 'exam-results': 'exam_results', 'medication-orders': 'medication_orders',
+  'medication-acquisitions': 'medication_acquisitions', 'medication-uses': 'medication_uses',
+}
+const voidLabels: Record<string, string> = {
+  encounters: 'Encuentro', observations: 'Medición', documents: 'Documento', exam_orders: 'Orden de examen',
+  exam_results: 'Resultado de examen', medication_orders: 'Indicación de medicamento',
+  medication_acquisitions: 'Compra de medicamento', medication_uses: 'Uso de medicamento',
+}
+
+function VoidEntry({ props, type, id, onVoided }: {
+  props: Props; type: string; id: string; onVoided: () => void;
+}) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [replacement, setReplacement] = useState('')
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  const request = useRequest(props)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    try {
+      await request(recordUrl(props, 'anulaciones'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resource_type: type, resource_id: id, reason: reason.trim(),
+          ...(replacement.trim() ? { replaced_by: replacement.trim() } : {}) }),
+      })
+      onVoided()
+    } catch (error) { setStatus(errorText(error)) } finally { setBusy(false) }
+  }
+
+  if (!open) return <button type="button" onClick={() => setOpen(true)}>Anular o corregir</button>
+  return <form onSubmit={submit} className="void-form">
+    <p>Para corregir, guarda primero el registro correcto y pega aquí su ID. El registro anulado se conserva en la auditoría.</p>
+    <label htmlFor={'void-reason-' + id}>Motivo</label>
+    <input id={'void-reason-' + id} required minLength={3} maxLength={500} value={reason} disabled={busy}
+      onChange={event => setReason(event.target.value)} />
+    <label htmlFor={'void-replacement-' + id}>ID del registro correcto (opcional)</label>
+    <input id={'void-replacement-' + id} value={replacement} disabled={busy}
+      onChange={event => setReplacement(event.target.value)} />
+    <button type="submit" disabled={busy || reason.trim().length < 3}>Confirmar anulación</button>
+    <button type="button" disabled={busy} onClick={() => setOpen(false)}>Cancelar</button>
+    <p role="status">{status}</p>
+  </form>
+}
+
+type AuditRow = { occurred_at: string; actor: string; action: string; resource: string | null; outcome: string }
+const auditActions: Record<string, string> = {
+  void: 'anular registro', export: 'exportar expediente', read_audit: 'consultar auditoría',
+  grant: 'otorgar permiso', revoke: 'revocar permiso', create_record: 'crear expediente',
+}
+const stamp = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' })
+
+function AuditExport({ props }: { props: Props }) {
+  const [rows, setRows] = useState<AuditRow[]>([])
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [voidType, setVoidType] = useState('encounters')
+  const [voidId, setVoidId] = useState('')
+  const request = useRequest(props)
+
+  async function loadAudit() {
+    setBusy(true)
+    setStatus('Consultando auditoría…')
+    try {
+      const data: unknown = await (await request(recordUrl(props, 'auditoria') + '?limit=200')).json()
+      if (!Array.isArray(data)) throw new Error('Respuesta no válida')
+      setRows(data as AuditRow[])
+      setStatus(data.length ? data.length + ' eventos' : 'No hay eventos.')
+    } catch (error) { setStatus(errorText(error)) } finally { setBusy(false) }
+  }
+
+  async function exportRecord() {
+    setBusy(true)
+    setStatus('Preparando exportación…')
+    try {
+      const response = await request(recordUrl(props, 'exportacion'))
+      saveFile(await response.blob(), 'expediente-' + props.patient + '.json')
+      setStatus('Exportación descargada.')
+    } catch (error) { setStatus(errorText(error)) } finally { setBusy(false) }
+  }
+
+  return <>
+    <section className="module-card" aria-label="Exportar expediente">
+      <h3>Exportar expediente</h3>
+      <p>Descarga todos los registros vigentes en un archivo JSON. Los originales se descargan desde Documentos.</p>
+      <button type="button" disabled={busy} onClick={exportRecord}>Descargar exportación</button>
+    </section>
+    <section className="module-card" aria-label="Anular un registro">
+      <h3>Anular un registro</h3>
+      <p>Usa el ID que aparece en cada registro. Nada se borra: queda oculto y registrado en la auditoría.</p>
+      <label htmlFor="void-type">Tipo de registro</label>
+      <select id="void-type" value={voidType} onChange={event => { setVoidType(event.target.value); setVoidId('') }}>
+        {Object.entries(voidLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <label htmlFor="void-id">ID del registro</label>
+      <input id="void-id" value={voidId} onChange={event => setVoidId(event.target.value.trim())} />
+      {/^[0-9a-f-]{36}$/i.test(voidId) && <VoidEntry key={voidType + voidId} props={props} type={voidType} id={voidId}
+        onVoided={() => { setVoidId(''); setStatus('Registro anulado.') }} />}
+    </section>
+    <section className="module-card" aria-label="Auditoría del expediente">
+      <h3>Auditoría del expediente</h3>
+      <button type="button" disabled={busy} onClick={loadAudit}>Consultar auditoría</button>
+      <p role="status">{status}</p>
+      {rows.length > 0 && <table className="audit-table">
+        <thead><tr><th>Fecha</th><th>Cuenta</th><th>Acción</th><th>Resultado</th></tr></thead>
+        <tbody>{rows.map((row, index) => <tr key={index}>
+          <td>{stamp.format(new Date(row.occurred_at))}</td><td>{row.actor}</td>
+          <td>{auditActions[row.action] ?? row.action}</td>
+          <td>{row.outcome === 'allowed' ? 'Permitido' : row.outcome === 'denied' ? 'Denegado' : row.outcome}</td>
+        </tr>)}</tbody>
+      </table>}
+    </section>
+  </>
+}
+
 function ResourcePanel({ definition, props, list = true }: {
   definition: Definition; props: Props; list?: boolean;
 }) {
@@ -252,7 +370,10 @@ function ResourcePanel({ definition, props, list = true }: {
       ? [...definition.fields, { key: 'revoked_at', label: 'Fecha de revocación' }]
       : definition.fields} action={definition.route === 'exam-links'
       ? row => row.revoked_at ? <p>Vínculo revocado</p> :
-        <button type="button" disabled={busy} onClick={() => unlink(row)}>Revocar vínculo</button> : undefined} />
+        <button type="button" disabled={busy} onClick={() => unlink(row)}>Revocar vínculo</button>
+      : voidable[definition.route] ? row => <VoidEntry props={props} type={voidable[definition.route]} id={row.id}
+        onVoided={() => { setRows(previous => previous.filter(item => item.id !== row.id)); setStatus('Registro anulado.') }} />
+      : undefined} />
   </section>
 }
 
@@ -576,12 +697,14 @@ function Reports({ props }: { props: Props }) {
 export const moduleLabels = {
   encuentros: 'Encuentros', documentos: 'Documentos', examenes: 'Exámenes',
   medicamentos: 'Medicamentos', mediciones: 'Mediciones', informes: 'Informes',
+  historial: 'Auditoría y exportación',
 } as const
 export type Module = keyof typeof moduleLabels
 
 export function PatientModules({ module, ...props }: Props & { module: Module }) {
   if (module === 'documentos') return <Documents props={props} />
   if (module === 'informes') return <Reports props={props} />
+  if (module === 'historial') return <AuditExport props={props} />
   return <>
     {module === 'mediciones' && <Dashboard props={props} />}
     {clinical[module]?.map(definition => <ResourcePanel key={definition.route} definition={definition}

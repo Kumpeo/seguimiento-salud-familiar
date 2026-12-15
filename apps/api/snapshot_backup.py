@@ -16,7 +16,7 @@ def _manifest(conn: psycopg.Connection) -> dict[str, tuple[int, str]]:
     manifest = {}
     total = 0
     with conn.cursor() as cursor:
-        cursor.execute("SELECT storage_key, size_bytes, sha256 FROM documents ORDER BY storage_key")
+        cursor.execute("SELECT storage_key, size_bytes, sha256 FROM documents_all ORDER BY storage_key")
         for name, size, digest in cursor:
             try:
                 key = UUID(name).hex
