@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from cryptography.fernet import Fernet, InvalidToken
 
 MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
+MAX_ENCRYPTED_BYTES = 3 * MAX_PAYLOAD_BYTES
 
 
 class BackupError(ValueError):
@@ -52,12 +53,15 @@ def encrypt_backup(contents: BackupContents, key: bytes) -> bytes:
         "database": _encode(contents.database_dump),
         "documents": {name: _encode(data) for name, data in contents.documents.items()},
     }, sort_keys=True).encode("utf-8")
-    return Fernet(key).encrypt(payload)
+    token = Fernet(key).encrypt(payload)
+    if len(token) > MAX_ENCRYPTED_BYTES:
+        raise BackupError("Respaldo supera el límite del piloto")
+    return token
 
 
 def decrypt_backup(token: bytes, key: bytes) -> BackupContents:
     """Autentica y verifica todos los elementos antes de entregar el contenido."""
-    if len(token) > 3 * MAX_PAYLOAD_BYTES:
+    if len(token) > MAX_ENCRYPTED_BYTES:
         raise BackupError("Respaldo supera el límite del piloto")
     try:
         payload = json.loads(Fernet(key).decrypt(token))

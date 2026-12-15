@@ -19,10 +19,12 @@ operativo antes de habilitarlo.
 Tras autenticar y descifrar el paquete, restaurar el volcado en una base nueva,
 sin acceso a entornos operativos. `snapshot_backup.restore_documents` valida
 las claves, el conjunto completo, el hash y la longitud contra los metadatos
-de esa base antes de crear un directorio de originales nuevo. Si falla una
-escritura elimina los archivos recién creados; un destino existente no se
-sobrescribe. Si el ensayo falla, descartar la base aislada según el
-procedimiento autorizado y repetir desde un destino nuevo.
+de esa base antes de crear un directorio de originales nuevo. Un destino existente no se sobrescribe. Si falla una escritura, el proceso
+intenta retirar los archivos recién creados y conserva el error de escritura.
+Si alguna eliminación falla, registra una nota genérica y puede quedar un
+resto en el destino. En ese caso, mantén el destino aislado y usa otro
+para repetir la prueba. Si el ensayo falla, descarta la base aislada según
+el procedimiento autorizado y restaura desde una base nueva.
 
 El ensayo CI usa PostgreSQL 17, dos archivos ficticios y una clave efímera.
 Registra un alta adicional mientras se captura la instantánea y verifica que
@@ -30,10 +32,20 @@ no figure en la restauración. Comprueba expedientes, migraciones, hash del
 original recuperado y rechazo ante originales inconsistentes y ante un
 destino existente. No publica artefactos ni claves.
 
+El ensayo local CP-14 con PostgreSQL temporal combinó el código de
+los PR #67 y #68. Las pruebas unitarias verificaron el límite del paquete. La prueba cubrió un alta
+concurrente, el SHA-256 del original y el rechazo de originales ausentes o
+alterados y de un destino existente. [Evidencia del ensayo local](https://github.com/Kumpeo/seguimiento-salud-familiar/pull/68#issuecomment-7547370885).
+
 ## Alcance y pendientes
 
-- El tamaño combinado máximo es 16 MiB. Diseñar un formato de streaming
-  para volúmenes mayores antes de operar.
+- El volcado y los documentos tienen un límite combinado de 16 MiB antes
+  de codificarlos. El paquete cifrado tiene un límite de 48 MiB, incluidos
+  el manifiesto y la expansión de la codificación y el cifrado. Si el paquete
+  supera ese límite, la generación falla antes de entregarlo y el lector
+  también lo rechaza. Diseñar un formato de streaming para volúmenes mayores
+  antes de operar con conjuntos que superen el límite. En el piloto, usar solo
+  conjuntos ficticios que quepan en ambos límites.
 - Pendiente orquestación operativa de copias versionadas, segundo destino
   cifrado, retención, gestión de claves y rotación segura.
 - El ensayo integrado local se prepara en [piloto-local-integrado.md](piloto-local-integrado.md).
