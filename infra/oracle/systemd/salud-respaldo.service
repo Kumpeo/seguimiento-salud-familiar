@@ -1,0 +1,11 @@
+[Unit]
+Description=Respaldo cifrado de Salud Familiar
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/srv/salud/config/respaldo.env
+ExecStart=/srv/salud/app/infra/oracle/respaldo.sh
+Nice=10
+IOSchedulingClass=idle

@@ -2,10 +2,11 @@
 
 Aplicación para registrar y consultar el historial de salud de una familia: encuentros médicos, documentos, exámenes, medicación, mediciones e informes PDF. Cada expediente tiene permisos propios y todo acceso queda auditado.
 
-**Estado:** piloto con datos exclusivamente ficticios. Las fases F0 a F6 y el OCR de V2 están construidos y probados. El uso de datos reales requiere aprobar la [Puerta A](docs/puerta-a.md) y la Puerta B (ver el glosario).
+**Estado:** listo para instalar en Oracle Cloud; por ahora solo con datos ficticios. Las fases F0 a F6 y el OCR de V2 están construidos y probados. El uso de datos reales requiere aprobar la [Puerta A](docs/puerta-a.md) y la Puerta B (ver el glosario).
 
 ## Guías
 
+- [Puesta en marcha en Oracle Cloud](docs/produccion-oracle.md). VM gratuita, HTTPS, Keycloak, alta del hogar, respaldos cifrados y restauración.
 - [Piloto local integrado](docs/piloto-local-integrado.md). Arranque con PostgreSQL y Keycloak, cuentas ficticias y prueba de acceso por familia.
 - [Piloto sintético en Render y Neon](docs/piloto-render-neon.md). Demostración remota y pasos de aceptación.
 - [Documentos y OCR](docs/documentos-piloto.md). Almacenamiento privado, validación con ClamAV y OCR con revisión humana.
@@ -13,6 +14,7 @@ Aplicación para registrar y consultar el historial de salud de una familia: enc
 - [Acceso médico nominal](docs/acceso-medico-sintetico.md). Invitaciones, lectura limitada y revocación (F5).
 - [Respaldo y restauración](docs/respaldo-sintetico.md). Respaldo cifrado y ensayo de restauración (F6).
 - [Revisión de arquitectura y permisos](docs/puerta-a.md). Matriz de permisos, amenazas y decisiones (ADR).
+- [Puerta B](docs/puerta-b.md). Controles y evidencia para empezar a usar datos reales.
 - Keycloak local: `infra/identity/README.md`.
 
 ## Inicio rápido en Windows
