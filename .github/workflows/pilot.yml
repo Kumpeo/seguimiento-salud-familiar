@@ -29,11 +29,25 @@ jobs:
           docker run --rm --network none salud-familiar-pilot clamscan --version
       - name: Verificar que React incorpora el emisor OIDC del piloto
         run: |
+          set -euo pipefail
           issuer=https://identidad.example.invalid/realms/salud-familiar-piloto
           docker build -f Dockerfile.pilot --build-arg "VITE_SALUD_OIDC_ISSUER=$issuer" --build-arg VITE_SALUD_SYNTHETIC_OCR=1 -t salud-familiar-pilot-oidc .
           docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "$issuer" /app/web/assets
           docker run --rm --network none salud-familiar-pilot-oidc grep -rFq "Ver revisión guardada" /app/web/assets
           docker run --rm --network none salud-familiar-pilot-oidc tesseract --list-langs | grep -Fx spa
+          docker run --rm --network none salud-familiar-pilot sh -ec '
+            set -- /app/web/assets/*.js
+            if ! test -s "$1"; then
+              echo "La imagen por defecto no contiene un bundle web"
+              exit 1
+            fi
+            if grep -rFq "Extraer texto" /app/web/assets; then
+              echo "La imagen por defecto expone el control OCR"
+              exit 1
+            else
+              test "$?" -eq 1
+            fi
+          '
 
       - name: Verificar la interfaz y la API
         run: |
@@ -44,6 +58,8 @@ jobs:
           jq -e '.status == "ok" and .environment == "pilot"' /tmp/salud-pilot-health.json
           curl --fail --silent --show-error http://127.0.0.1:8000/ -o /tmp/salud-pilot.html
           curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/ready | jq -e '.status == "ok"'
+          estado_demo=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/api/v1/expedientes/preflight-sintetico)
+          test "$estado_demo" = 404
           grep -q 'Seguimiento de Salud Familiar' /tmp/salud-pilot.html
           asset=$(grep -oE '/assets/[^"]+\.js' /tmp/salud-pilot.html | head -1)
           curl --fail --silent --show-error "http://127.0.0.1:8000${asset}" -o /dev/null
@@ -69,9 +85,43 @@ jobs:
           from pilot import readiness
           from apps.api.migrate_records import migrate
           
-          assert readiness().status_code == 503
+          before = readiness().status_code
+          assert before == 503, f"Disponibilidad antes de migrar: HTTP {before}, se esperaba 503"
           migrate(os.environ["SALUD_RECORDS_DSN"])
-          assert readiness().status_code == 200
+          after = readiness().status_code
+          assert after == 200, f"Disponibilidad después de migrar: HTTP {after}, se esperaba 200"
+
+          import subprocess
+          import sys
+          import time
+          from http.client import HTTPConnection
+
+          path = "/api/v1/expedientes/preflight-sintetico"
+          with subprocess.Popen([sys.executable, "-m", "uvicorn", "pilot:app", "--host", "127.0.0.1"]) as server:
+              try:
+                  for attempt in range(30):
+                      conn = HTTPConnection("127.0.0.1", 8000, timeout=3)
+                      try:
+                          conn.request("GET", path)
+                          with conn.getresponse() as response:
+                              assert response.status == 401, f"Expediente sin sesión: HTTP {response.status}, se esperaba 401"
+                              assert response.getheader("WWW-Authenticate") == "Bearer", "Falta el desafío Bearer"
+                          break
+                      except ConnectionRefusedError:
+                          if server.poll() is not None or attempt == 29:
+                              raise
+                          time.sleep(0.5)
+                      finally:
+                          conn.close()
+              finally:
+                  if server.poll() is None:
+                      server.terminate()
+
+          import psycopg
+
+          with psycopg.connect(os.environ["SALUD_RECORDS_DSN"]) as conn:
+              rows = conn.execute("SELECT actor_subject, record_id, outcome FROM record_read_audit").fetchall()
+          assert rows == [(None, None, "unauthenticated")], "Se esperaba un único rechazo auditado sin actor ni expediente"
           '
       - name: Verificar carga ficticia y revisión OCR en PostgreSQL temporal
         run: |
