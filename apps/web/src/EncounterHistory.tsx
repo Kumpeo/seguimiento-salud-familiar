@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { beginLogin, endIdentitySession, finishLogin, hasIdentity } from './pilotIdentity'
+import { Household } from './Household'
 import { moduleLabels, PatientModules } from './PatientModules'
 import type { Module } from './PatientModules'
 import type { Session } from './pilotIdentity'
@@ -60,14 +61,19 @@ export function EncounterHistory() {
 
   async function readHistory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!session || busy) return
+    await openRecord(patient.trim())
+  }
+
+  async function openRecord(id: string) {
+    setPatient(id)
+    if (!session || busy || !id) return
     setRows([])
     setActivePatient('')
     setBusy(true)
     setStatus('Consultando expediente…')
     try {
       if (Date.now() >= session.expiresAt) throw new Error('Sesión vencida')
-      const response = await fetch('/api/v1/expedientes/' + encodeURIComponent(patient.trim()) + '/encuentros?limit=100', {
+      const response = await fetch('/api/v1/expedientes/' + encodeURIComponent(id) + '/encuentros?limit=100', {
         headers: { Authorization: 'Bearer ' + session.token },
         cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000),
       })
@@ -86,7 +92,7 @@ export function EncounterHistory() {
       if (!Array.isArray(body) || !body.every(isEncounter)) throw new Error('Respuesta no válida')
       if (Date.now() >= session.expiresAt) return
       setRows(body)
-      setActivePatient(patient.trim())
+      setActivePatient(id)
       setModule('encuentros')
       setStatus(body.length === 0 ? 'No hay encuentros registrados.' :
         body.length === 1 ? '1 encuentro registrado' : `${body.length} encuentros registrados`)
@@ -137,11 +143,13 @@ export function EncounterHistory() {
               <h3>{row.specialty ?? 'Especialidad sin registro'}</h3>
               <p>Profesional: {row.practitioner ?? 'Sin registro'}</p>
               <p>Notas: {row.notes ?? 'Sin registro'}</p>
+              <p className="record-id">ID: {row.id}</p>
             </li>
           ))}
         </ol>
       )}
     </section>
+    {session && <Household token={session.token} onOpen={id => { void openRecord(id) }} onUnauthorized={clearSession} />}
     {session && activePatient && (
       <section aria-labelledby="modules-title" className="patient-workspace">
         <h2 id="modules-title">Expediente autorizado</h2>

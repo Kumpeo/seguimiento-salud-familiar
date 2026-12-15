@@ -27,10 +27,12 @@ def create_pilot_app():
     from .document_storage import PrivateDocumentStorage
     from .documents import document_router
     from .encounters import encounter_router
+    from .households import household_router
     from .identity import TokenVerifier
     from .medical_shares import medical_share_router
     from .observations import observation_router
     from .record_repository import audit_record_read, lookup_record
+    from .record_maintenance import maintenance_router
     from .records import record_router
     from .reports import report_router
 
@@ -60,6 +62,8 @@ def create_pilot_app():
     pilot.include_router(observation_router(dsn, verifier, partial(lookup_record, dsn)))
     pilot.include_router(report_router(dsn, verifier, partial(lookup_record, dsn)))
     pilot.include_router(clinical_router(dsn, verifier, partial(lookup_record, dsn)))
+    pilot.include_router(household_router(dsn, verifier))
+    pilot.include_router(maintenance_router(dsn, verifier, partial(lookup_record, dsn)))
     if environ.get("SALUD_SYNTHETIC_MEDICAL_SHARES") == "1":
         pilot.include_router(medical_share_router(dsn, verifier, partial(lookup_record, dsn), verifier.verified_recipient))
     return pilot

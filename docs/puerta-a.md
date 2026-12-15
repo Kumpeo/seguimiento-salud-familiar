@@ -15,7 +15,7 @@ Base: propuesta 0.3.1 y especificaciones 01–09. Las fases F0 a F6 y el OCR de 
 | Leer historial | Propio | Delegación explícita con alcance | Representación vigente y alcance | No disponible en la puesta en marcha (ADR-003) | Denegado |
 | Crear | Propio | Denegado en piloto | Representación vigente con facultad de edición | Denegado | Denegado |
 | Corregir un registro | Propio, con versión anterior conservada y auditada | Denegado | Con facultad de edición, auditado | Denegado | Denegado |
-| Eliminar un registro | Propio, como anulación auditada, sin borrado físico | Denegado | Denegado | Denegado | Denegado |
+| Anular un registro | Propio, como anulación auditada, sin borrado físico | Denegado | Con facultad de edición, como anulación auditada | Denegado | Denegado |
 | Ver archivo original | Propio | Denegado por defecto | Alcance explícito | No disponible | Denegado |
 | Generar informe PDF | Propio | Denegado | Si tiene facultad | Denegado. Recibe el PDF que entrega el titular | Denegado |
 | Exportar el expediente completo | Propio | Denegado | Si tiene facultad | Denegado | Denegado |
