@@ -6,3 +6,9 @@ __pycache__/
 .ruff_cache/
 .env
 *.local
+
+# Configuración y respaldos del servidor de casa (nunca a Git)
+salud.env
+infra/casa/config/
+infra/casa/respaldos/
+*.tar.age

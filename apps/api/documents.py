@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from hashlib import sha256
 from io import BytesIO
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 import psycopg
@@ -14,11 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from .access_policy import Action, allows
+from .document_mirror import DocumentMirror
 from .document_ocr import extract_image_text
 from .document_repository import DocumentMetadata, get_original, insert_document, list_documents
 from .document_staging import DocumentTooLarge, EmptyDocument
 from .document_storage import PrivateDocumentStorage, RejectedDocument
-from .document_validation import ALLOWED_MIME, DocumentValidationUnavailable, validate_document
+from .document_validation import ALLOWED_MIME, EXTENSIONS, DocumentValidationUnavailable, validate_document
 from .records import ReadOutcome, RecordAccess, require_record_read
 from .resource_audit import insert_resource_audit
 
@@ -46,6 +48,7 @@ def document_router(
     storage: PrivateDocumentStorage | None = None,
     validator: Callable = validate_document,
     enable_ocr: bool = False,
+    mirror: DocumentMirror | None = None,
 ) -> APIRouter:
     router = APIRouter()
     bearer = HTTPBearer(auto_error=False)
@@ -111,6 +114,11 @@ def document_router(
                         conn, subject=subject, patient_id=patient_id, resource_type="document",
                         resource_id=document.id, action="create", outcome=ReadOutcome.ALLOWED,
                     )
+                    patient_name = conn.execute(
+                        "SELECT COALESCE(display_name, id) FROM records WHERE id = %s", (patient_id,)
+                    ).fetchone()[0] if mirror else None
+            if mirror is not None:
+                mirror.try_save(patient_name, document.id, mime, source, day, content)
             return DocumentSummary.model_validate(document)
         except DocumentTooLarge as exc:
             raise HTTPException(413, "Archivo excede límite") from exc
@@ -131,7 +139,12 @@ def document_router(
         if storage is None:
             raise HTTPException(503, "Almacenamiento documental no configurado")
         mime = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if mime not in ALLOWED_MIME or not x_document_source.strip():
+        # La web envía la descripción codificada (lleva tildes y los encabezados HTTP no las admiten).
+        try:
+            source = unquote(x_document_source, errors="strict").strip()
+        except UnicodeDecodeError:
+            source = ""
+        if mime not in ALLOWED_MIME or not source or len(source) > 200 or any(ord(c) < 32 for c in source):
             raise HTTPException(400, "Tipo o procedencia no admitidos")
         content = bytearray()
         async for chunk in request.stream():
@@ -140,7 +153,7 @@ def document_router(
             content.extend(chunk)
         return await run_in_threadpool(
             persist_original, credentials, authorized_id, bytes(content), mime,
-            x_document_source.strip(), x_document_date,
+            source, x_document_date,
         )
 
     def read_verified_original(
@@ -184,7 +197,7 @@ def document_router(
     ):
         content, mime = read_verified_original(patient_id, document_id, credentials)
         size = len(content)
-        extension = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}[mime]
+        extension = EXTENSIONS[mime]
         return StreamingResponse(
             (content[offset:offset + 65536] for offset in range(0, size, 65536)),
             media_type=mime,

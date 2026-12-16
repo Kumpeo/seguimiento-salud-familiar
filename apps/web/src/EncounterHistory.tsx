@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { beginLogin, endIdentitySession, finishLogin, hasIdentity } from './pilotIdentity'
+import { Account } from './Account'
+import { forget, login, LoginError, logout, restoreSession } from './session'
 import { Household } from './Household'
 import { moduleLabels, PatientModules } from './PatientModules'
 import type { Module } from './PatientModules'
-import type { Session } from './pilotIdentity'
+import type { Session } from './session'
 
 type Encounter = {
   id: string
@@ -34,28 +35,41 @@ export function EncounterHistory() {
   const [rows, setRows] = useState<Encounter[]>([])
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [credentials, setCredentials] = useState({ user: '', password: '', code: '' })
+  const [needsCode, setNeedsCode] = useState(false)
+  const [showAccount, setShowAccount] = useState(false)
 
   useEffect(() => {
-    if (!hasIdentity) return
     let active = true
-    finishLogin().then(result => {
-      if (active && result) {
-        setSession(result)
-        setStatus('Sesión iniciada. Ingresa el identificador del expediente ficticio.')
-      }
-    }).catch(() => { if (active) setStatus('No se pudo confirmar el inicio de sesión.') })
+    restoreSession().then(result => {
+      if (active && result) setSession(result)
+    }).catch(() => undefined)
     return () => { active = false }
   }, [])
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setStatus('Ingresando…')
+    try {
+      const result = await login(credentials.user, credentials.password, credentials.code)
+      setCredentials({ user: '', password: '', code: '' })
+      setNeedsCode(false)
+      setSession(result)
+      setStatus('Hola, ' + result.name + '. Elige un expediente de tu hogar.')
+    } catch (error) {
+      if (error instanceof LoginError && error.needsCode) setNeedsCode(true)
+      setStatus(error instanceof Error && error.message ? error.message : 'No se pudo iniciar sesión.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!session) return
     const timer = window.setTimeout(() => {
-      setSession(null)
-      setRows([])
-      setPatient('')
-      setActivePatient('')
-      setStatus('Sesión vencida. Vuelve a ingresar.')
-    }, Math.max(0, session.expiresAt - Date.now()))
+      clearSession('Sesión vencida. Vuelve a ingresar.')
+    }, Math.min(2 ** 31 - 1, Math.max(0, session.expiresAt - Date.now())))
     return () => window.clearTimeout(timer)
   }, [session])
 
@@ -78,9 +92,7 @@ export function EncounterHistory() {
         cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000),
       })
       if (response.status === 401) {
-        setSession(null)
-        setPatient('')
-        setStatus('Sesión no disponible. Vuelve a ingresar.')
+        clearSession('Sesión vencida. Vuelve a ingresar.')
         return
       }
       if (response.status === 404) {
@@ -103,35 +115,49 @@ export function EncounterHistory() {
     }
   }
 
-  function clearSession() {
+  function clearSession(message = 'Sesión cerrada.') {
+    forget()
     setSession(null)
     setRows([])
     setPatient('')
     setActivePatient('')
-    setStatus('Sesión local cerrada.')
+    setShowAccount(false)
+    setStatus(message)
+  }
+
+  function signOut() {
+    void logout(session)
+    clearSession()
   }
 
   return (
     <>
     <section aria-labelledby="history-title">
-      <h2 id="history-title">Consultar encuentros del piloto</h2>
-      <p>Acceso para expedientes ficticios mediante la cuenta de pruebas.</p>
-      {!hasIdentity && <p>El proveedor de identidad del piloto aún no está configurado.</p>}
-      {hasIdentity && !session && (
-        <button type="button" onClick={() => beginLogin().catch(() => setStatus('No se pudo iniciar sesión.'))}>
-          Iniciar sesión en piloto
-        </button>
+      <h2 id="history-title">{session ? 'Hola, ' + session.name : 'Ingresar'}</h2>
+      {!session && (
+        <form onSubmit={signIn}>
+          <label htmlFor="login-user">Usuario</label>
+          <input id="login-user" autoComplete="username" autoCapitalize="none" required maxLength={64}
+            disabled={busy} value={credentials.user}
+            onChange={event => setCredentials({ ...credentials, user: event.target.value })} />
+          <label htmlFor="login-password">Contraseña</label>
+          <input id="login-password" type="password" autoComplete="current-password" required maxLength={256}
+            disabled={busy} value={credentials.password}
+            onChange={event => setCredentials({ ...credentials, password: event.target.value })} />
+          <label htmlFor="login-code">Código de verificación {needsCode ? '' : '(solo si lo activaste)'}</label>
+          <input id="login-code" inputMode="numeric" autoComplete="one-time-code" maxLength={7}
+            required={needsCode} disabled={busy} value={credentials.code}
+            onChange={event => setCredentials({ ...credentials, code: event.target.value })} />
+          <button type="submit" disabled={busy}>Ingresar</button>
+        </form>
       )}
       {session && (
         <form onSubmit={readHistory}>
-          <label htmlFor="patient-id">Identificador del expediente ficticio</label>
+          <label htmlFor="patient-id">Identificador del expediente</label>
           <input id="patient-id" required maxLength={128} disabled={busy} value={patient} onChange={event => { setPatient(event.target.value); setActivePatient(''); setRows([]); setStatus('') }} />
           <button type="submit" disabled={busy || !patient.trim()}>Consultar encuentros</button>
-          <button type="button" disabled={busy} onClick={clearSession}>Cerrar sesión local</button>
-          <button type="button" disabled={busy} onClick={() => {
-            clearSession()
-            endIdentitySession()
-          }}>Cambiar de cuenta</button>
+          <button type="button" disabled={busy} aria-pressed={showAccount} onClick={() => setShowAccount(!showAccount)}>Mi cuenta</button>
+          <button type="button" disabled={busy} onClick={signOut}>Cerrar sesión</button>
         </form>
       )}
       <p role="status">{status}</p>
@@ -149,7 +175,8 @@ export function EncounterHistory() {
         </ol>
       )}
     </section>
-    {session && <Household token={session.token} onOpen={id => { void openRecord(id) }} onUnauthorized={clearSession} />}
+    {session && showAccount && <Account session={session} onChanged={setSession} onUnauthorized={() => clearSession('Sesión vencida. Vuelve a ingresar.')} />}
+    {session && <Household token={session.token} onOpen={id => { void openRecord(id) }} onUnauthorized={() => clearSession('Sesión vencida. Vuelve a ingresar.')} />}
     {session && activePatient && (
       <section aria-labelledby="modules-title" className="patient-workspace">
         <h2 id="modules-title">Expediente autorizado</h2>
@@ -162,7 +189,7 @@ export function EncounterHistory() {
           ))}
         </nav>
         <PatientModules key={activePatient + ':' + module} module={module}
-          patient={activePatient} token={session.token} onUnauthorized={clearSession} />
+          patient={activePatient} token={session.token} onUnauthorized={() => clearSession('Sesión vencida. Vuelve a ingresar.')} />
       </section>
     )}
     </>

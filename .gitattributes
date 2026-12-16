@@ -1,0 +1,5 @@
+# Los scripts y configuraciones se ejecutan dentro de contenedores Linux: siempre con LF,
+# también cuando el repositorio se clona en Windows.
+*.sh text eol=lf
+infra/** text eol=lf
+Dockerfile* text eol=lf

@@ -41,7 +41,6 @@ export function Household({ token, onOpen, onUnauthorized }: Props) {
   const [view, setView] = useState<HouseholdView | null>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [member, setMember] = useState({ oidc_subject: '', display_name: '', role: 'member' })
   const [record, setRecord] = useState({ id: '', display_name: '', kind: 'adulto', owner_subject: '', birth_date: '' })
   const [grant, setGrant] = useState({ record_id: '', account_subject: '', scopes: ['read'] as string[], expires_at: '' })
 
@@ -176,25 +175,6 @@ export function Household({ token, onOpen, onUnauthorized }: Props) {
       </>}
 
       {view.role === 'admin' && <>
-        <form onSubmit={event => submit(event, '/api/v1/hogar/miembros', member, 'Integrante agregado.',
-          () => setMember({ oidc_subject: '', display_name: '', role: 'member' }))}>
-          <h3>Agregar integrante</h3>
-          <p>Primero crea su cuenta en Keycloak y copia el ID de usuario.</p>
-          <label htmlFor="member-name">Nombre</label>
-          <input id="member-name" required maxLength={120} value={member.display_name} disabled={busy}
-            onChange={event => setMember({ ...member, display_name: event.target.value })} />
-          <label htmlFor="member-subject">ID de usuario en Keycloak</label>
-          <input id="member-subject" required maxLength={200} value={member.oidc_subject} disabled={busy}
-            onChange={event => setMember({ ...member, oidc_subject: event.target.value.trim() })} />
-          <label htmlFor="member-role">Rol</label>
-          <select id="member-role" value={member.role} disabled={busy}
-            onChange={event => setMember({ ...member, role: event.target.value })}>
-            <option value="member">Integrante</option>
-            <option value="admin">Administra el hogar</option>
-          </select>
-          <button type="submit" disabled={busy}>Agregar</button>
-        </form>
-
         <form onSubmit={event => submit(event, '/api/v1/hogar/expedientes', {
           id: record.id, display_name: record.display_name, is_minor: record.kind === 'menor',
           ...(record.kind === 'menor' ? { birth_date: record.birth_date } : { owner_subject: record.owner_subject }),
@@ -216,7 +196,7 @@ export function Household({ token, onOpen, onUnauthorized }: Props) {
             <label htmlFor="record-birth">Fecha de nacimiento</label>
             <input id="record-birth" type="date" required value={record.birth_date} disabled={busy}
               onChange={event => setRecord({ ...record, birth_date: event.target.value })} />
-            <p>Quedarás como representante hasta que cumpla 18 años.</p>
+            <p>Quienes administran el hogar quedan como representantes hasta que cumpla 18 años.</p>
           </> : <>
             <label htmlFor="record-owner">Titular</label>
             <select id="record-owner" required value={record.owner_subject} disabled={busy}

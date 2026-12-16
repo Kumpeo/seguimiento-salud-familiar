@@ -2,54 +2,26 @@
 
 Aplicación para registrar y consultar el historial de salud de una familia: encuentros médicos, documentos, exámenes, medicación, mediciones e informes PDF. Cada expediente tiene permisos propios y todo acceso queda auditado.
 
-**Estado:** listo para instalar en Oracle Cloud; por ahora solo con datos ficticios. Las fases F0 a F6 y el OCR de V2 están construidos y probados. El uso de datos reales requiere aprobar la [Puerta A](docs/puerta-a.md) y la Puerta B (ver el glosario).
+**Estado:** MVP liviano listo para instalar en el MacBook Air 2017 de la casa con Ubuntu Server, por ahora con datos ficticios. Lo usan dos adultos que ingresan la información de los cuatro integrantes del hogar. El uso de datos reales requiere aprobar la [Puerta A](docs/puerta-a.md) y la [Puerta B](docs/puerta-b.md).
+
+**Cómo funciona:** React + FastAPI + PostgreSQL en Docker Compose. Login propio con contraseña y código opcional. Acceso solo por Tailscale (HTTPS, sin abrir puertos). Cada documento queda guardado en el servidor y con una copia legible en OneDrive; además hay un respaldo diario cifrado en OneDrive. Se instala en el teléfono como app (PWA). Usa unos 0,5 GB de RAM y cuesta $0.
 
 ## Guías
 
-- [Puesta en marcha en Oracle Cloud](docs/produccion-oracle.md). VM gratuita, HTTPS, Keycloak, alta del hogar, respaldos cifrados y restauración.
-- [Piloto local integrado](docs/piloto-local-integrado.md). Arranque con PostgreSQL y Keycloak, cuentas ficticias y prueba de acceso por familia.
-- [Piloto sintético en Render y Neon](docs/piloto-render-neon.md). Demostración remota y pasos de aceptación.
-- [Documentos y OCR](docs/documentos-piloto.md). Almacenamiento privado, validación con ClamAV y OCR con revisión humana.
-- [Hogar, permisos, anulación y exportación](docs/hogar-y-permisos.md). Alta inicial, administración desde la web y reglas de cada permiso.
-- [Acceso médico nominal](docs/acceso-medico-sintetico.md). Invitaciones, lectura limitada y revocación (F5).
-- [Respaldo y restauración](docs/respaldo-sintetico.md). Respaldo cifrado y ensayo de restauración (F6).
+- [Servidor en el MacBook Air 2017](docs/servidor-macbook.md). Ubuntu con disco cifrado, Tailscale, OneDrive, cuentas del hogar, operación y restauración.
+- [Hogar, permisos, anulación y exportación](docs/hogar-y-permisos.md). Alta del hogar, cuentas y reglas de cada permiso.
+- [Documentos y OCR](docs/documentos.md). Validación por contenido, copia legible en OneDrive y OCR con revisión humana.
+- [Desarrollo local](docs/desarrollo-local.md). Levantar la app y correr las pruebas en un computador de desarrollo.
 - [Revisión de arquitectura y permisos](docs/puerta-a.md). Matriz de permisos, amenazas y decisiones (ADR).
 - [Puerta B](docs/puerta-b.md). Controles y evidencia para empezar a usar datos reales.
-- Keycloak local: `infra/identity/README.md`.
-
-## Inicio rápido en Windows
-
-Este arranque solo levanta la API básica y la web, sin identidad ni expedientes. Para probar el sistema completo, sigue el [piloto local integrado](docs/piloto-local-integrado.md).
-
-Se necesita Python 3.13 (la versión que usa la CI) y Node 24. La primera instalación requiere acceso a PyPI y npm.
-
-En una terminal, desde la raíz:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r apps/api/requirements-dev.txt
-.\.venv\Scripts\python -m uvicorn main:app --app-dir apps/api --host 127.0.0.1 --port 8000
-```
-
-En otra terminal:
-
-```powershell
-Set-Location apps/web
-npm ci
-npm run dev
-```
-
-Abre http://127.0.0.1:5173 y pulsa **Comprobar conexión**. Si Vite encuentra el puerto ocupado, muestra en la terminal el puerto que asignó. FastAPI expone OpenAPI en http://127.0.0.1:8000/docs.
-
-El `compose.yaml` de la raíz levanta la misma API básica en un contenedor y un PostgreSQL vacío, que la API no usa. Requiere definir `SALUD_DEV_DB_PASSWORD` con un valor exclusivo de desarrollo.
+- [Acceso médico nominal](docs/acceso-medico-sintetico.md). Oculto en el MVP.
 
 ## Pruebas
 
-```powershell
-.\.venv\Scripts\python -m ruff check apps/api
-.\.venv\Scripts\python -m pytest -q apps/api
-npm --prefix apps/web ci
-npm --prefix apps/web run build
+```bash
+python -m ruff check apps/api
+SALUD_TEST_DSN=<base desechable> python -m pytest -q apps/api
+npm --prefix apps/web ci && npm --prefix apps/web run build
 ```
 
 ### Integración continua
@@ -57,9 +29,9 @@ npm --prefix apps/web run build
 GitHub Actions tiene dos niveles para no superar la cuota gratuita de un repositorio privado:
 
 - **Rápido.** Lint, pruebas unitarias y build web en cada PR y en cada push a `main`. También se revisan los enlaces de la documentación y el OCR cuando cambian esos archivos.
-- **Completo.** Ensayos con PostgreSQL, Keycloak, navegador, ClamAV, contenedor y restauración. Se ejecuta al poner la etiqueta `ci-completa` en un PR, a mano desde la pestaña Actions y cada lunes sobre `main`.
+- **Completo.** Pruebas con PostgreSQL y el ensayo de punta a punta en navegador sobre la imagen Docker (`pilot.yml`). Se ejecuta al poner la etiqueta `ci-completa` en un PR, a mano desde la pestaña Actions y cada lunes sobre `main`.
 
-Pon la etiqueta `ci-completa` antes de fusionar cambios en identidad, permisos, base de datos, documentos, respaldo o despliegue.
+Dependabot avisa cada semana de versiones nuevas de Python, npm, Docker y Actions.
 
 ## Fases
 
@@ -68,6 +40,7 @@ Pon la etiqueta `ci-completa` antes de fusionar cambios en identidad, permisos, 
 - **F2 a F4.** Encuentros, archivos privados, cronología, exámenes, prescripción y uso declarado, mediciones e informes PDF.
 - **F5 y F6.** Acceso médico condicionado, respaldo, restauración y verificación de seguridad.
 - **V2.** OCR e IA con revisión humana, y grabación y transcripción consentidas.
+- **MVP liviano (dic-2026).** Login propio en vez de Keycloak, validación de archivos por contenido en vez de antivirus, copia legible en OneDrive y servidor en el MacBook de la casa.
 
 ## Glosario
 
@@ -82,4 +55,5 @@ Pon la etiqueta `ci-completa` antes de fusionar cambios en identidad, permisos, 
 | SG | Requisito de seguridad. |
 | CP | Caso de prueba de seguridad (CP-01 a CP-18). |
 | Expediente | Registro de salud de una persona, separado de su cuenta de acceso. |
-| Datos sintéticos o ficticios | Datos inventados para pruebas. Ningún entorno actual admite datos reales. |
+| Datos sintéticos o ficticios | Datos inventados para pruebas. Hasta aprobar la Puerta B no se cargan datos reales. |
+| MVP liviano | Versión mínima para dos adultos en un servidor de la casa (especificación v1.1). |

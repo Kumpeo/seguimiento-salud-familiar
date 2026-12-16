@@ -4,24 +4,23 @@ El hogar se administra desde la web, en **Mi hogar**, una vez iniciada la sesió
 
 ## Alta inicial
 
-El operador crea el hogar una sola vez, con la cuenta de Keycloak de la persona que lo administrará:
+El operador crea el hogar una sola vez en el servidor (ver [servidor-macbook.md](servidor-macbook.md), paso 7):
 
-```powershell
-$env:SALUD_RECORDS_DSN = "<DSN de la base>"
-.\.venv\Scripts\python -m apps.api.migrate_records
-.\.venv\Scripts\python -m apps.api.bootstrap_household --family familia-1 --admin-subject <ID de Keycloak> --admin-name "Nombre" --record-id adulto-1
+```bash
+python -m apps.api.cuentas hogar --familia familia-tapia
 ```
 
-El comando crea la familia, la membresía con rol de administración y el expediente de adulto de esa persona. Falla si el hogar, la cuenta o el expediente ya existen.
+El comando pide usuario, nombre y contraseña de uno o dos adultos. Cada adulto queda con su cuenta, rol de administración, su propio expediente y todos los permisos sobre el expediente del otro. Falla si el hogar o un usuario ya existen.
+
+Las cuentas son propias de la app (`apps/api/accounts.py`): contraseña con argon2 de al menos 12 caracteres, sesión de 12 horas, bloqueo de 15 minutos tras 10 intentos fallidos y código TOTP opcional que cada persona activa en **Mi cuenta**. El operador puede fijar una contraseña nueva (`cuentas clave`) o quitar el código (`cuentas sin-codigo`).
 
 ## Qué puede hacer cada cuenta
 
 | Acción | Quién | Regla |
 |---|---|---|
-| Agregar integrante | Administración del hogar | La cuenta debe existir en Keycloak y no pertenecer a otro hogar. |
 | Crear expediente de adulto | Administración del hogar | Requiere una cuenta titular del hogar sin otro expediente. |
-| Crear expediente de menor | Administración del hogar | Requiere fecha de nacimiento. Quien lo crea queda como representante con todas las facultades hasta que cumpla 18 años. |
-| Delegar un expediente de adulto | Su titular | Solo lectura, con vencimiento opcional. |
+| Crear expediente de menor | Administración del hogar | Requiere fecha de nacimiento. Todas las cuentas que administran el hogar (en el MVP, ambos adultos) quedan como representantes con todas las facultades hasta que cumpla 18 años. |
+| Delegar un expediente de adulto | Su titular | El titular decide qué facultades entrega, con vencimiento opcional. Al crear el hogar, cada adulto recibe todas sobre el expediente del otro. |
 | Otorgar facultades sobre un menor | Administración del hogar o quien tenga **Administrar permisos** | Cualquier facultad. El vencimiento nunca supera los 18 años. |
 | Revocar | Quien puede otorgar | Efecto inmediato en la siguiente consulta. |
 | Anular o corregir | Titular o representante con **Registrar** | El registro queda en `<tabla>_all` con fecha, cuenta, motivo y, si corrige, el ID del registro correcto. Deja de aparecer en listas, informes y exportaciones. |
