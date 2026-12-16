@@ -47,7 +47,8 @@ jobs:
       - name: Levantar la app
         run: |
           mkdir -p /tmp/documentos /tmp/espejo && chmod 777 /tmp/documentos /tmp/espejo
-          docker run -d --name salud --network host -e SALUD_RECORDS_DSN \
+          # Mismo usuario que el runner, para que el ensayo pueda leer la carpeta espejo.
+          docker run -d --name salud --network host --user "$(id -u):$(id -g)" -e SALUD_RECORDS_DSN \
             -e SALUD_PILOT_HOSTS=127.0.0.1 -e SALUD_INTEGRATED_PILOT=1 -e SALUD_SYNTHETIC_OCR=1 \
             -e SALUD_DOCUMENT_STORAGE_DIR=/data/documentos -e SALUD_DOCUMENT_MIRROR_DIR=/data/espejo \
             -v /tmp/documentos:/data/documentos -v /tmp/espejo:/data/espejo \
