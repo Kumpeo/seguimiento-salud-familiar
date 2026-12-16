@@ -33,4 +33,4 @@ jobs:
       - name: Hogar, permisos, anulación, auditoría y exportación con PostgreSQL
         env:
           SALUD_TEST_DSN: postgresql://salud_ci:salud_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud_ci
-        run: python -m pytest -q apps/api/test_households_db.py
+        run: python -m pytest -q apps/api/test_households_db.py apps/api/test_accounts_db.py

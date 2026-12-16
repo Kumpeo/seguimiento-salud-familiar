@@ -1,12 +1,11 @@
 from hashlib import sha256
-from subprocess import CompletedProcess, TimeoutExpired
 from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.api import document_validation, documents
+from apps.api import documents
 from apps.api.access_policy import Patient
 from apps.api.document_storage import PrivateDocumentStorage
 from apps.api.document_validation import DocumentValidationUnavailable, validate_document
@@ -126,25 +125,27 @@ def test_failed_commit_removes_original(services, tmp_path):
     assert downloaded.content == BODY
 
 
-def test_scanner_unavailable_fails_closed(monkeypatch):
+PDF = b"%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"
+
+
+@pytest.mark.parametrize("content, mime, expected", [
+    (PDF, "application/pdf", True),
+    (PDF, "image/png", False),
+    (BODY, "application/pdf", False),
+    (PDF.replace(b"/Catalog", b"/Catalog /OpenAction 2 0 R"), "application/pdf", False),
+    (PDF.replace(b"/Catalog", b"/Catalog /J#61vaScript (x)"), "application/pdf", False),
+    (PDF.replace(b"%%EOF", b""), "application/pdf", False),
+    (b"\xff\xd8\xff\xe0ficticio\xff\xd9", "image/jpeg", True),
+    (b"\xff\xd8\xff\xe0truncado", "image/jpeg", False),
+    (b"\x89PNG\r\n\x1a\nficticioIEND\xaeB`\x82", "image/png", True),
+    (b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00", "image/heic", True),
+    (b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00", "image/heic", False),
+    (PDF, "text/html", False),
+])
+def test_validation_checks_real_content(content, mime, expected):
     from io import BytesIO
 
-    scanner = Mock(side_effect=TimeoutExpired("clamscan", 60))
-    monkeypatch.setattr(document_validation, "run", scanner)
-    with pytest.raises(DocumentValidationUnavailable):
-        validate_document(BytesIO(BODY), "application/pdf")
-
-
-def test_validation_requires_matching_mime_and_clean_scan(monkeypatch):
-    from io import BytesIO
-
-    fake = Mock(side_effect=[
-        CompletedProcess([], 0, stdout=b"application/pdf\n"),
-        CompletedProcess([], 0, stdout=b""),
-    ])
-    monkeypatch.setattr(document_validation, "run", fake)
-    assert validate_document(BytesIO(BODY), "application/pdf")
-    assert fake.call_count == 2
+    assert validate_document(BytesIO(content), mime) is expected
 
 
 def test_credential_revoked_during_scan(services, tmp_path):

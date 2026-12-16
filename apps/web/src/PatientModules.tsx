@@ -390,6 +390,7 @@ function Documents({ props }: { props: Props }) {
   const [rows, setRows] = useState<Row[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [originalDate, setOriginalDate] = useState('')
+  const [description, setDescription] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<{ id: string; text: string } | null>(null)
@@ -423,11 +424,16 @@ function Documents({ props }: { props: Props }) {
     setBusy(true)
     setStatus('Enviando archivo…')
     try {
-      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) {
-        setStatus('Selecciona PDF, JPEG o PNG.')
+      // Algunos navegadores no informan el tipo de las fotos HEIC del iPhone.
+      const type = file.type || (/\.hei[cf]$/i.test(file.name) ? 'image/heic' : '')
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/heic'].includes(type)) {
+        setStatus('Selecciona PDF, JPEG, PNG o HEIC.')
         return
       }
-      const headers: Record<string, string> = { 'Content-Type': file.type, 'X-Document-Source': 'manual' }
+      // La descripción da nombre a la copia en OneDrive; va codificada porque lleva tildes.
+      const headers: Record<string, string> = {
+        'Content-Type': type, 'X-Document-Source': encodeURIComponent(description.trim() || 'documento'),
+      }
       if (originalDate) headers['X-Document-Date'] = originalDate
       const result: unknown = await (await request(url, { method: 'POST', headers, body: file })).json()
       if (!isRow(result)) throw new Error('Respuesta no válida')
@@ -435,6 +441,7 @@ function Documents({ props }: { props: Props }) {
       setFile(null)
       if (inputRef.current) inputRef.current.value = ''
       setOriginalDate('')
+      setDescription('')
       setStatus('Documento registrado.')
     } catch (error) { setStatus(errorText(error)); setRows([]) }
     finally { setBusy(false) }
@@ -444,7 +451,7 @@ function Documents({ props }: { props: Props }) {
     setBusy(true)
     try {
       const blob = await (await request(url + '/' + encodeURIComponent(row.id) + '/descarga')).blob()
-      const extension = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' } as Record<string, string>)[blob.type]
+      const extension = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic' } as Record<string, string>)[blob.type]
       if (!extension) throw new Error('Tipo de documento inesperado')
       saveFile(blob, 'documento.' + extension)
       setStatus('Descarga solicitada.')
@@ -504,9 +511,12 @@ function Documents({ props }: { props: Props }) {
     <h3>Documentos</h3>
     <button type="button" disabled={busy} onClick={load}>Consultar documentos</button>
     <form onSubmit={upload}>
-      <label htmlFor="document-file">Archivo ficticio (PDF, JPEG o PNG)</label>
+      <label htmlFor="document-file">Archivo (PDF o foto: JPEG, PNG o HEIC; máximo 10 MB)</label>
       <input ref={inputRef} id="document-file" type="file" required disabled={busy}
-        accept="application/pdf,image/jpeg,image/png" onChange={event => setFile(event.target.files?.[0] ?? null)} />
+        accept="application/pdf,image/jpeg,image/png,image/heic,.heic,.heif" onChange={event => setFile(event.target.files?.[0] ?? null)} />
+      <label htmlFor="document-description">Descripción (ej. Cardiología - informe)</label>
+      <input id="document-description" maxLength={120} value={description} disabled={busy}
+        onChange={event => setDescription(event.target.value)} />
       <label htmlFor="document-date">Fecha original (opcional)</label>
       <input id="document-date" type="date" value={originalDate} disabled={busy}
         onChange={event => setOriginalDate(event.target.value)} />

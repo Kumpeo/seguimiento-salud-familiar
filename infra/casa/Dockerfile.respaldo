@@ -1,6 +1,6 @@
 # Respaldo y restauración para el servidor de casa. Se construye desde la raíz del repositorio.
 FROM alpine:3.22
 RUN apk add --no-cache bash coreutils findutils tar age rclone postgresql17-client python3 tzdata
-COPY infra/oracle/respaldo.sh infra/oracle/restaurar.sh infra/casa/programa-respaldo.sh /opt/salud/
+COPY infra/casa/respaldo.sh infra/casa/restaurar.sh infra/casa/programa-respaldo.sh /opt/salud/
 RUN chmod 755 /opt/salud/*.sh
 ENTRYPOINT ["/opt/salud/programa-respaldo.sh"]
