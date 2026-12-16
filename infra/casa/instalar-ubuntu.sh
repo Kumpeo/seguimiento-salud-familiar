@@ -65,7 +65,8 @@ install -d /etc/ssh/sshd_config.d
 printf 'PermitRootLogin no\n' > /etc/ssh/sshd_config.d/90-salud.conf
 systemctl reload ssh 2>/dev/null || true
 
-install -d -m 700 /srv/salud /srv/salud/config /srv/salud/respaldos
+install -d -m 755 /srv/salud
+install -d -m 700 /srv/salud/config /srv/salud/respaldos
 if [[ -n ${SUDO_USER:-} ]]; then usermod -aG docker "$SUDO_USER"; fi
 echo
 echo "Listo. Cierra la sesión y vuelve a entrar para usar docker sin sudo."
