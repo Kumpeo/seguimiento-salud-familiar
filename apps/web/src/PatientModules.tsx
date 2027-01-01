@@ -79,6 +79,28 @@ const clinical: Record<string, Definition[]> = {
       { key: 'reason', label: 'Motivo declarado', kind: 'textarea' },
     ] },
   ],
+  antecedentes: [
+    { title: 'Alergias', route: 'allergies', fields: [
+      { key: 'substance', label: 'Sustancia o alérgeno (o "ninguna")', required: true },
+      select('category', 'Tipo', ['medicamento', 'alimento', 'ambiental', 'otra', 'desconocida', 'ninguna_conocida'], 'medicamento'),
+      { key: 'reaction', label: 'Reacción', kind: 'textarea' },
+      select('severity', 'Gravedad', ['desconocida', 'leve', 'moderada', 'grave'], 'desconocida'),
+      select('status', 'Estado', ['activa', 'resuelta', 'descartada'], 'activa'),
+      day('noted_on', 'Desde cuándo'),
+      select('source', 'Procedencia', ['declarado', 'documental', 'indicado_por_profesional'], 'declarado'),
+      { key: 'document_id', label: 'ID de documento asociado (opcional)' },
+    ] },
+    { title: 'Vacunas', route: 'immunizations', fields: [
+      { key: 'vaccine', label: 'Vacuna', required: true },
+      { key: 'dose', label: 'Dosis (ej. 1ª, refuerzo)' },
+      day('administered_on', 'Fecha de aplicación'),
+      { key: 'place', label: 'Lugar' },
+      { key: 'lot', label: 'Lote' },
+      select('source', 'Procedencia', ['declarado', 'carnet', 'documental'], 'declarado'),
+      { key: 'document_id', label: 'ID de documento asociado (opcional)' },
+      { key: 'notes', label: 'Notas', kind: 'textarea' },
+    ] },
+  ],
   mediciones: [
     { title: 'Nueva medición', route: 'observaciones', root: 'expedientes', fields: [
       { key: 'type', label: 'Tipo de medición', required: true },
@@ -161,7 +183,7 @@ function FieldInputs({ fields, prefix, values, change, busy }: {
       {field.kind === 'select' ? (
         <select id={id} value={value} required={field.required} disabled={busy}
           onChange={event => change(field.key, event.target.value)}>
-          {field.options?.map(option => <option key={option}>{option}</option>)}
+          {field.options?.map(option => <option key={option} value={option}>{option.replace(/_/g, ' ')}</option>)}
         </select>
       ) : field.kind === 'textarea' ? (
         <textarea id={id} value={value} maxLength={10000} required={field.required}
@@ -188,11 +210,13 @@ function RecordList({ rows, fields, action }: {
 const voidable: Record<string, string> = {
   'exam-orders': 'exam_orders', 'exam-results': 'exam_results', 'medication-orders': 'medication_orders',
   'medication-acquisitions': 'medication_acquisitions', 'medication-uses': 'medication_uses',
+  allergies: 'allergies', immunizations: 'immunizations',
 }
 const voidLabels: Record<string, string> = {
   encounters: 'Encuentro', observations: 'Medición', documents: 'Documento', exam_orders: 'Orden de examen',
   exam_results: 'Resultado de examen', medication_orders: 'Indicación de medicamento',
   medication_acquisitions: 'Compra de medicamento', medication_uses: 'Uso de medicamento',
+  allergies: 'Alergia', immunizations: 'Vacuna',
 }
 
 function VoidEntry({ props, type, id, onVoided }: {
@@ -705,7 +729,7 @@ function Reports({ props }: { props: Props }) {
 }
 
 export const moduleLabels = {
-  encuentros: 'Encuentros', documentos: 'Documentos', examenes: 'Exámenes',
+  encuentros: 'Encuentros', antecedentes: 'Alergias y vacunas', documentos: 'Documentos', examenes: 'Exámenes',
   medicamentos: 'Medicamentos', mediciones: 'Mediciones', informes: 'Informes',
   historial: 'Auditoría y exportación',
 } as const

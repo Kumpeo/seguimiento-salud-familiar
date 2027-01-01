@@ -62,9 +62,28 @@ def report_sections(conn: psycopg.Connection, patient_id: str, request: ReportRe
             lines.append(f"Listado limitado a {limit} registros; existen más registros.")
         sections.append((title, lines))
 
+    # Las alergias van primero en todos los informes: es lo que un equipo de salud necesita ver antes.
+    allergies = conn.execute(
+        "SELECT substance, category, reaction, severity, status, noted_on, source FROM allergies "
+        "WHERE patient_id = %s AND status = 'activa' ORDER BY (severity = 'grave') DESC, substance, id",
+        (patient_id,),
+    ).fetchall()
+    known_none = [row for row in allergies if row[1] == "ninguna_conocida"]
+    real = [row for row in allergies if row[1] != "ninguna_conocida"]
+    if real:
+        lines = [
+            f"{row[0]} ({row[1]}) · gravedad {row[3]}" + (f" · reacción: {row[2]}" if row[2] else "")
+            + f" · {row[6]}" + (f" · desde {row[5].isoformat()}" if row[5] else "")
+            for row in real
+        ]
+    elif known_none:
+        lines = ["Sin alergias conocidas (declaración registrada)."]
+    else:
+        lines = ["No hay alergias registradas; esto no significa que no existan."]
+    sections.append(("Alergias activas", lines))
+
     if request.kind == "resumen":
         sections.append(("Resumen de datos registrados", [
-            "Alergias y problemas: módulo de antecedentes pendiente de integración; estado desconocido.",
             "Los estados de medicamentos son declaraciones, no estimaciones de adherencia.",
         ]))
 
@@ -125,6 +144,13 @@ def report_sections(conn: psycopg.Connection, patient_id: str, request: ReportRe
             "WHERE patient_id = %s ORDER BY document_date NULLS LAST, id LIMIT %s",
         )
 
+    if request.kind in {"resumen", "completo"}:
+        collect(
+            "Vacunas registradas",
+            "SELECT administered_on, vaccine, dose, place, lot, source FROM immunizations "
+            "WHERE patient_id = %s ORDER BY administered_on NULLS LAST, id LIMIT %s",
+        )
+
     medication_available = conn.execute("SELECT to_regclass('medication_orders')").fetchone()[0]
     if medication_available is None:
         sections.append(("Medicamentos", ["Módulo pendiente de integración; estado desconocido."]))
@@ -149,7 +175,7 @@ def report_sections(conn: psycopg.Connection, patient_id: str, request: ReportRe
         )
     sections.append(("Completitud", [
         "No reemplaza la historia clínica institucional. Campos ausentes no equivalen a resultados normales.",
-        "No se ha integrado todavía la selección de antecedentes ni la cronología clínica heterogénea completa.",
+        "Hospitalizaciones, intervenciones y síntomas aún no tienen módulo propio.",
     ]))
     return sections
 

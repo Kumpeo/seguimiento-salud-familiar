@@ -77,6 +77,15 @@ await visit.getByRole('button', { name: 'Guardar registro' }).click()
 await visit.getByRole('status').filter({ hasText: 'Registro guardado.' }).waitFor()
 check(true, 'Ana registra una visita a pediatría')
 
+// Alergia en el módulo de antecedentes.
+await workspace.getByRole('button', { name: 'Alergias y vacunas', exact: true }).click()
+const allergies = workspace.getByRole('region', { name: 'Alergias', exact: true })
+await allergies.getByLabel(/Sustancia o alérgeno/).fill('Penicilina')
+await allergies.getByLabel('Gravedad').selectOption('grave')
+await allergies.getByRole('button', { name: 'Guardar registro' }).click()
+await allergies.getByRole('status').filter({ hasText: 'Registro guardado.' }).waitFor()
+check(await allergies.getByText('Penicilina').first().isVisible(), 'Ana registra una alergia')
+
 // Documento con descripción con tildes: queda la copia legible para OneDrive.
 await workspace.getByRole('button', { name: 'Documentos', exact: true }).click()
 const docs = workspace.getByRole('region', { name: 'Documentos', exact: true })

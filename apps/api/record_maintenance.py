@@ -21,10 +21,12 @@ from .records import RecordAccess
 VOIDABLE = (
     "encounters", "observations", "exam_orders", "exam_results",
     "medication_orders", "medication_acquisitions", "medication_uses", "documents",
+    "allergies", "immunizations",
 )
 ResourceType = Literal[
     "encounters", "observations", "exam_orders", "exam_results",
     "medication_orders", "medication_acquisitions", "medication_uses", "documents",
+    "allergies", "immunizations",
 ]
 EXPORT_TABLES = (
     ("encuentros", "encounters", "occurred_at"),
@@ -34,6 +36,8 @@ EXPORT_TABLES = (
     ("prescripciones", "medication_orders", "created_at"),
     ("adquisiciones", "medication_acquisitions", "created_at"),
     ("usos_declarados", "medication_uses", "created_at"),
+    ("alergias", "allergies", "created_at"),
+    ("vacunas", "immunizations", "created_at"),
 )
 DOCUMENT_FIELDS = "id, mime, size_bytes, sha256, source, document_date, uploaded_at, verification"
 
