@@ -54,7 +54,7 @@ jobs:
             -v /tmp/documentos:/data/documentos -v /tmp/espejo:/data/espejo \
             salud-app uvicorn pilot:app --host 127.0.0.1 --port 8000
           curl --fail --silent --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/api/v1/ready
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Navegador
