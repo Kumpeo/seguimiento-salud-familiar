@@ -102,6 +102,13 @@ if integrated_pilot:
 
     from apps.api.main import create_pilot_app
 
+    # En servicios sin consola (como Render gratuito) las migraciones corren al arrancar.
+    # Son idempotentes y usan un bloqueo, así que dos arranques simultáneos no chocan.
+    if os.getenv("SALUD_MIGRATE_ON_START") == "1":
+        from apps.api.migrate_records import migrate
+
+        migrate(os.environ["SALUD_RECORDS_DSN"])
+
     clinical_app = create_pilot_app()
     for route in clinical_app.routes:
         if isinstance(route, APIRoute) and route.path != "/api/v1/health":

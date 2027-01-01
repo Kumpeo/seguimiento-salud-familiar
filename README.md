@@ -11,6 +11,7 @@ Aplicación para registrar y consultar el historial de salud de una familia: enc
 - [Servidor en el MacBook Air 2017](docs/servidor-macbook.md). Ubuntu con disco cifrado, Tailscale, OneDrive, cuentas del hogar, operación y restauración.
 - [Hogar, permisos, anulación y exportación](docs/hogar-y-permisos.md). Alta del hogar, cuentas y reglas de cada permiso.
 - [Documentos y OCR](docs/documentos.md). Validación por contenido, copia legible en OneDrive y OCR con revisión humana.
+- [Piloto en línea en Render y Neon](docs/piloto-render-neon.md). Demostración con datos ficticios en internet, un solo servicio gratuito.
 - [Desarrollo local](docs/desarrollo-local.md). Levantar la app y correr las pruebas en un computador de desarrollo.
 - [Revisión de arquitectura y permisos](docs/puerta-a.md). Matriz de permisos, amenazas y decisiones (ADR).
 - [Puerta B](docs/puerta-b.md). Controles y evidencia para empezar a usar datos reales.
