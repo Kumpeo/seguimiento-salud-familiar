@@ -3,12 +3,12 @@ WORKDIR /web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY apps/web/ ./
-ARG VITE_SALUD_OIDC_ISSUER
 ARG VITE_SALUD_SYNTHETIC_OCR=0
 RUN npm run build
 FROM python:3.13-slim
+# Tesseract solo se usa al pedir "Extraer texto" de una foto.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends file clamav tesseract-ocr tesseract-ocr-spa \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY apps/api/requirements.txt ./

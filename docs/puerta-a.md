@@ -34,27 +34,27 @@ El servidor aplica denegación por defecto y verifica hogar, paciente, recurso, 
 | Navegador → entrada HTTPS → API | Suplantación, abuso de sesión | MFA, sesiones revocables, CSRF, límites de intentos. Pruebas de revocación y CP-12/13. |
 | Navegador → interfaz | Inyección de código (XSS) que use la sesión | React sin HTML sin escapar, Content-Security-Policy estricta y token solo en memoria. Revisión de encabezados en el servidor real. |
 | API → PostgreSQL | Lectura cruzada, modificación de vínculos | Consultas acotadas por paciente, autorización por recurso y claves foráneas compuestas donde hay relaciones clínicas. CP-01/02/05/18. |
-| API → almacén privado | Divulgación, archivos peligrosos | Validación, cuarentena, hash y descarga autenticada, sin almacenamiento público. CP-08/09. |
+| API → almacén privado | Divulgación, archivos peligrosos | Validación por contenido (firma del archivo y PDF sin elementos activos), cuarentena, hash y descarga autenticada, sin almacenamiento público. Sin antivirus en el MVP: solo suben archivos los dos adultos del hogar. CP-08/09. |
 | API → OCR | Exposición del texto extraído o texto erróneo guardado como válido | OCR local sin servicios externos. Vista previa sin guardar y confirmación humana con autor y fecha. |
 | API → auditoría | Repudio o exposición en registros | Auditoría de accesos con actor, recurso, acción y resultado, sin contenido clínico. CP-15. |
 | API → informe | Divulgación y atribución incorrecta | PDF privado con procedencia y campos ausentes identificados. CP-10/13. |
-| Administración → Keycloak | Toma de control del proveedor de identidad | Consola administrativa no publicada en Internet, accesible solo por túnel SSH. Cuenta de arranque eliminada tras el primer uso. |
+| Usuario → login | Adivinar contraseñas o robar la sesión | Contraseñas argon2 de 12+ caracteres, bloqueo de 15 min tras 10 fallos, sesión de 12 h guardada solo como hash, código TOTP opcional y app accesible solo dentro de Tailscale. |
 | Código → dependencias | Paquete vulnerable o malicioso | Versiones fijadas (`requirements.txt`, `package-lock.json`, `npm ci`) y avisos automáticos de dependencias. |
-| Servidor → Internet | Intrusión en la VM | Solo los puertos 80 y 443 abiertos, SSH con llave y sin contraseña, actualizaciones automáticas de seguridad. |
+| Servidor → Internet | Intrusión en el servidor | Ningún puerto abierto hacia internet (Tailscale sale hacia afuera), SSH solo desde la red de la casa, firewall, disco cifrado con LUKS y actualizaciones automáticas de seguridad. |
 | Datos y archivos → copia externa | Pérdida, alteración, exposición | Cifrado antes de copiar, separación de claves y restauración con verificación de integridad. CP-14. |
 
 ## Decisiones para el piloto
 
 | Decisión | Resolución | Pendiente |
 |---|---|---|
-| ADR-001 Alojamiento | **Decidido.** VM de Oracle Cloud Always Free en la región Chile Central (Santiago), con Docker Compose y Caddy para HTTPS. Render y Neon quedan solo para demostraciones sintéticas. | Comprobar que la VM no quede marcada como inactiva y documentar la mudanza a otro servidor desde los respaldos. |
-| ADR-002 Capacidad | Calcular espacio de originales, crecimiento y copias versionadas a partir del inventario. La VM ofrece hasta 200 GB de disco. | Estimar cantidad, tamaño total y formatos. |
+| ADR-001 Alojamiento | **Decidido (16-dic-2026).** MacBook Air 2017 de la casa con Ubuntu Server 24.04, disco cifrado (LUKS), Docker Compose y Tailscale privado (HTTPS `*.ts.net`, sin puertos abiertos). Oracle quedó sin capacidad gratuita; se retiraron sus archivos. | Comprobar en el equipo real el arranque tras un corte de luz y la mudanza desde los respaldos. |
+| ADR-002 Capacidad | Calcular espacio de originales, crecimiento y copias versionadas a partir del inventario. El MacBook tiene 128 o 256 GB de disco. | Estimar cantidad, tamaño total y formatos. |
 | ADR-003 Portal médico | **Decidido.** Solo PDF manual en la puesta en marcha. El módulo F5 se mantiene desactivado. | Evaluar su activación después del piloto. |
-| ADR-004 Invitaciones y recuperación | Recuperación de adultos por correo de Keycloak. Sin invitaciones médicas por ahora (ADR-003). | Elegir el servidor de correo gratuito para la recuperación. |
-| ADR-005 Identidad | **Decidido.** Keycloak autoalojado con OIDC, PKCE y MFA TOTP, ya probado en CI y en el piloto local. | Validar expiración, revocación y recuperación con los dispositivos familiares. |
-| ADR-006 a 008 Archivos y nube | Volumen privado cifrado como almacén principal. Importación manual desde OneDrive. Copias cifradas en Oracle Object Storage (Santiago) y Cloudflare R2. | Verificar integridad y restauración antes de conectar nubes. |
+| ADR-004 Invitaciones y recuperación | **Decidido.** Sin correo: el operador fija una contraseña nueva o quita el código con `apps.api.cuentas`. Sin invitaciones médicas por ahora (ADR-003). | Ninguno para el MVP. |
+| ADR-005 Identidad | **Decidido (16-dic-2026).** Login propio de la app (usuario, contraseña argon2, sesión de 12 h y TOTP opcional). Reemplaza a Keycloak, que consumía ~1 GB de RAM para dos usuarios. | Validar en los teléfonos de la familia. |
+| ADR-006 a 008 Archivos y nube | **Decidido (16-dic-2026).** Disco cifrado como almacén principal. Copia legible de cada documento en `OneDrive personal/Salud Familiar/<Paciente>/` y respaldo diario cifrado con age en `Salud Familiar/_respaldos` (30 días). Nunca en cuentas institucionales. | Ensayar la restauración antes de cargar datos reales. |
 | ADR-009 Representación | Crear permisos explícitos, revocables y revisables, con vencimiento a la mayoría de edad. | Validar la transición con un caso de prueba. |
 | ADR-010 Compartición | Invitaciones nominales, autenticadas, limitadas y revocables. Postergada por ADR-003. | Ninguno para la puesta en marcha. |
 | ADR-011 Integración continua | **Decidido.** Repositorio privado con CI en dos niveles: rápido en cada PR y completo con la etiqueta `ci-completa` o cada semana. | Confirmar el consumo mensual de minutos. |
 
-Para cerrar la Puerta A se requiere aprobar la arquitectura, la matriz y los controles mínimos de este documento. La Puerta B requiere evidencia de restauración en la VM y resultados de CP-01 a CP-18 antes de importar datos reales.
+Para cerrar la Puerta A se requiere aprobar la arquitectura, la matriz y los controles mínimos de este documento. La Puerta B requiere evidencia de restauración en el servidor y resultados de CP-01 a CP-18 antes de importar datos reales.

@@ -79,6 +79,28 @@ const clinical: Record<string, Definition[]> = {
       { key: 'reason', label: 'Motivo declarado', kind: 'textarea' },
     ] },
   ],
+  antecedentes: [
+    { title: 'Alergias', route: 'allergies', fields: [
+      { key: 'substance', label: 'Sustancia o alérgeno (o "ninguna")', required: true },
+      select('category', 'Tipo', ['medicamento', 'alimento', 'ambiental', 'otra', 'desconocida', 'ninguna_conocida'], 'medicamento'),
+      { key: 'reaction', label: 'Reacción', kind: 'textarea' },
+      select('severity', 'Gravedad', ['desconocida', 'leve', 'moderada', 'grave'], 'desconocida'),
+      select('status', 'Estado', ['activa', 'resuelta', 'descartada'], 'activa'),
+      day('noted_on', 'Desde cuándo'),
+      select('source', 'Procedencia', ['declarado', 'documental', 'indicado_por_profesional'], 'declarado'),
+      { key: 'document_id', label: 'ID de documento asociado (opcional)' },
+    ] },
+    { title: 'Vacunas', route: 'immunizations', fields: [
+      { key: 'vaccine', label: 'Vacuna', required: true },
+      { key: 'dose', label: 'Dosis (ej. 1ª, refuerzo)' },
+      day('administered_on', 'Fecha de aplicación'),
+      { key: 'place', label: 'Lugar' },
+      { key: 'lot', label: 'Lote' },
+      select('source', 'Procedencia', ['declarado', 'carnet', 'documental'], 'declarado'),
+      { key: 'document_id', label: 'ID de documento asociado (opcional)' },
+      { key: 'notes', label: 'Notas', kind: 'textarea' },
+    ] },
+  ],
   mediciones: [
     { title: 'Nueva medición', route: 'observaciones', root: 'expedientes', fields: [
       { key: 'type', label: 'Tipo de medición', required: true },
@@ -161,7 +183,7 @@ function FieldInputs({ fields, prefix, values, change, busy }: {
       {field.kind === 'select' ? (
         <select id={id} value={value} required={field.required} disabled={busy}
           onChange={event => change(field.key, event.target.value)}>
-          {field.options?.map(option => <option key={option}>{option}</option>)}
+          {field.options?.map(option => <option key={option} value={option}>{option.replace(/_/g, ' ')}</option>)}
         </select>
       ) : field.kind === 'textarea' ? (
         <textarea id={id} value={value} maxLength={10000} required={field.required}
@@ -188,11 +210,13 @@ function RecordList({ rows, fields, action }: {
 const voidable: Record<string, string> = {
   'exam-orders': 'exam_orders', 'exam-results': 'exam_results', 'medication-orders': 'medication_orders',
   'medication-acquisitions': 'medication_acquisitions', 'medication-uses': 'medication_uses',
+  allergies: 'allergies', immunizations: 'immunizations',
 }
 const voidLabels: Record<string, string> = {
   encounters: 'Encuentro', observations: 'Medición', documents: 'Documento', exam_orders: 'Orden de examen',
   exam_results: 'Resultado de examen', medication_orders: 'Indicación de medicamento',
   medication_acquisitions: 'Compra de medicamento', medication_uses: 'Uso de medicamento',
+  allergies: 'Alergia', immunizations: 'Vacuna',
 }
 
 function VoidEntry({ props, type, id, onVoided }: {
@@ -390,6 +414,7 @@ function Documents({ props }: { props: Props }) {
   const [rows, setRows] = useState<Row[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [originalDate, setOriginalDate] = useState('')
+  const [description, setDescription] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<{ id: string; text: string } | null>(null)
@@ -423,11 +448,16 @@ function Documents({ props }: { props: Props }) {
     setBusy(true)
     setStatus('Enviando archivo…')
     try {
-      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) {
-        setStatus('Selecciona PDF, JPEG o PNG.')
+      // Algunos navegadores no informan el tipo de las fotos HEIC del iPhone.
+      const type = file.type || (/\.hei[cf]$/i.test(file.name) ? 'image/heic' : '')
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/heic'].includes(type)) {
+        setStatus('Selecciona PDF, JPEG, PNG o HEIC.')
         return
       }
-      const headers: Record<string, string> = { 'Content-Type': file.type, 'X-Document-Source': 'manual' }
+      // La descripción da nombre a la copia en OneDrive; va codificada porque lleva tildes.
+      const headers: Record<string, string> = {
+        'Content-Type': type, 'X-Document-Source': encodeURIComponent(description.trim() || 'documento'),
+      }
       if (originalDate) headers['X-Document-Date'] = originalDate
       const result: unknown = await (await request(url, { method: 'POST', headers, body: file })).json()
       if (!isRow(result)) throw new Error('Respuesta no válida')
@@ -435,6 +465,7 @@ function Documents({ props }: { props: Props }) {
       setFile(null)
       if (inputRef.current) inputRef.current.value = ''
       setOriginalDate('')
+      setDescription('')
       setStatus('Documento registrado.')
     } catch (error) { setStatus(errorText(error)); setRows([]) }
     finally { setBusy(false) }
@@ -444,7 +475,7 @@ function Documents({ props }: { props: Props }) {
     setBusy(true)
     try {
       const blob = await (await request(url + '/' + encodeURIComponent(row.id) + '/descarga')).blob()
-      const extension = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' } as Record<string, string>)[blob.type]
+      const extension = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic' } as Record<string, string>)[blob.type]
       if (!extension) throw new Error('Tipo de documento inesperado')
       saveFile(blob, 'documento.' + extension)
       setStatus('Descarga solicitada.')
@@ -504,9 +535,12 @@ function Documents({ props }: { props: Props }) {
     <h3>Documentos</h3>
     <button type="button" disabled={busy} onClick={load}>Consultar documentos</button>
     <form onSubmit={upload}>
-      <label htmlFor="document-file">Archivo ficticio (PDF, JPEG o PNG)</label>
+      <label htmlFor="document-file">Archivo (PDF o foto: JPEG, PNG o HEIC; máximo 10 MB)</label>
       <input ref={inputRef} id="document-file" type="file" required disabled={busy}
-        accept="application/pdf,image/jpeg,image/png" onChange={event => setFile(event.target.files?.[0] ?? null)} />
+        accept="application/pdf,image/jpeg,image/png,image/heic,.heic,.heif" onChange={event => setFile(event.target.files?.[0] ?? null)} />
+      <label htmlFor="document-description">Descripción (ej. Cardiología - informe)</label>
+      <input id="document-description" maxLength={120} value={description} disabled={busy}
+        onChange={event => setDescription(event.target.value)} />
       <label htmlFor="document-date">Fecha original (opcional)</label>
       <input id="document-date" type="date" value={originalDate} disabled={busy}
         onChange={event => setOriginalDate(event.target.value)} />
@@ -695,7 +729,7 @@ function Reports({ props }: { props: Props }) {
 }
 
 export const moduleLabels = {
-  encuentros: 'Encuentros', documentos: 'Documentos', examenes: 'Exámenes',
+  encuentros: 'Encuentros', antecedentes: 'Alergias y vacunas', documentos: 'Documentos', examenes: 'Exámenes',
   medicamentos: 'Medicamentos', mediciones: 'Mediciones', informes: 'Informes',
   historial: 'Auditoría y exportación',
 } as const

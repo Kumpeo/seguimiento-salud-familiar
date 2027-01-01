@@ -13,7 +13,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from apps.api.bootstrap_household import bootstrap
 from apps.api.encounters import encounter_router
 from apps.api.households import adulthood, household_router
 from apps.api.migrate_records import migrate
@@ -35,6 +34,23 @@ def client():
     app.include_router(household_router(DSN, identity))
     app.include_router(maintenance_router(DSN, identity, partial(lookup_record, DSN)))
     return TestClient(app)
+
+
+def bootstrap(dsn, family, admin, name, record):
+    """Alta mínima del hogar con un adulto administrador (equivale a `cuentas hogar` sin contraseña)."""
+    with psycopg.connect(dsn) as conn:
+        if conn.execute("SELECT 1 FROM record_families WHERE id = %s", (family,)).fetchone():
+            raise ValueError("El hogar ya existe")
+        conn.execute("INSERT INTO record_families VALUES (%s)", (family,))
+        conn.execute("INSERT INTO record_accounts VALUES (%s)", (admin,))
+        conn.execute(
+            "INSERT INTO record_memberships (family_id, account_id, role, display_name) VALUES (%s, %s, 'admin', %s)",
+            (family, admin, name),
+        )
+        conn.execute(
+            "INSERT INTO records (id, family_id, is_minor, owner_id, display_name) VALUES (%s, %s, false, %s, %s)",
+            (record, family, admin, name),
+        )
 
 
 def as_(subject):
@@ -87,12 +103,9 @@ def test_household_lifecycle(client):
     assert granted.status_code == 201
     assert {datetime.fromisoformat(g["expires_at"]) for g in granted.json()} == {adulthood(born)}
 
-    # Un adulto solo delega lectura de su propio expediente.
+    # El titular adulto decide qué delega de su expediente, incluida la escritura.
     assert client.post("/api/v1/hogar/permisos", headers=as_(other), json={
-        "record_id": adult_b, "account_subject": admin, "scopes": ["write"],
-    }).status_code == 403
-    assert client.post("/api/v1/hogar/permisos", headers=as_(other), json={
-        "record_id": adult_b, "account_subject": admin, "scopes": ["read"],
+        "record_id": adult_b, "account_subject": admin, "scopes": ["read", "write"],
     }).status_code == 201
     assert client.post("/api/v1/hogar/permisos", headers=as_(admin), json={
         "record_id": adult_b, "account_subject": admin, "scopes": ["read"],

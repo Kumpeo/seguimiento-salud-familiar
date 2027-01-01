@@ -1,5 +1,7 @@
 # Acceso médico nominal condicionado (F5)
 
+> **Oculto en el MVP.** Sus rutas no se publican. Dependía del correo verificado de Keycloak, que el MVP ya no usa; para activarlo habrá que ligar la invitación a una cuenta propia de la app.
+
 Trazabilidad: RF-13, US-05, SG-02/03 y CP-11.
 El módulo `medical_shares.py` ofrece una API opcional de invitaciones pendientes,
 activación por identidad OIDC nominal y correo verificado, lectura de un

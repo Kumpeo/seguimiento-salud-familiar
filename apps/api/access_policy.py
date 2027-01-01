@@ -42,11 +42,10 @@ def allows(
     """Evalúa solo identidades y permisos ya obtenidos del servidor."""
     if patient.family_id != family_id:
         return False
-    if not patient.is_minor:
-        if patient.owner_id == account_id:
-            return True
-        if action != Action.READ:
-            return False
+    # El titular adulto lo puede todo en su expediente y decide qué delega (MVP: el otro
+    # adulto del hogar suele recibir todos los alcances para ingresar datos).
+    if not patient.is_minor and patient.owner_id == account_id:
+        return True
     return any(
         grant.account_id == account_id
         and grant.patient_id == patient.id

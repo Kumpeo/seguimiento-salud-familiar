@@ -1,4 +1,4 @@
-"""Contratos y rutas de exámenes y tratamiento del piloto."""
+"""Contratos y rutas de exámenes, tratamiento, alergias y vacunas."""
 
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -82,6 +82,30 @@ class MedicationUseCreate(WriteModel):
         return self
 
 
+class AllergyCreate(WriteModel):
+    substance: str = Field(min_length=1, max_length=300)
+    category: Literal[
+        "medicamento", "alimento", "ambiental", "otra", "desconocida", "ninguna_conocida"
+    ] = "desconocida"
+    reaction: str | None = Field(default=None, max_length=1000)
+    severity: Literal["leve", "moderada", "grave", "desconocida"] = "desconocida"
+    status: Literal["activa", "resuelta", "descartada"] = "activa"
+    noted_on: date | None = None
+    source: Literal["declarado", "documental", "indicado_por_profesional"] = "declarado"
+    document_id: UUID | None = None
+
+
+class ImmunizationCreate(WriteModel):
+    vaccine: str = Field(min_length=1, max_length=300)
+    dose: str | None = Field(default=None, max_length=100)
+    administered_on: date | None = None
+    place: str | None = Field(default=None, max_length=300)
+    lot: str | None = Field(default=None, max_length=100)
+    source: Literal["declarado", "documental", "carnet"] = "declarado"
+    document_id: UUID | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 def clinical_router(
     dsn: str,
     authenticate: Callable[[str], str | None],
@@ -96,6 +120,8 @@ def clinical_router(
         "medication-orders": ("medication_order", "medication_orders"),
         "medication-acquisitions": ("medication_acquisition", "medication_acquisitions"),
         "medication-uses": ("medication_use", "medication_uses"),
+        "allergies": ("allergy", "allergies"),
+        "immunizations": ("immunization", "immunizations"),
     }
 
     def audit(conn, subject, patient_id, resource, action, outcome, resource_id=None):
@@ -125,6 +151,8 @@ def clinical_router(
             values["linked_by"] = subject
         elif resource == "medication-uses":
             values["declared_by"] = subject
+        elif resource in {"allergies", "immunizations"}:
+            values["created_by"] = subject
         resource_id = uuid4()
         values.update(id=resource_id, patient_id=owner)
         query = sql.SQL("INSERT INTO {} ({}) VALUES ({}) RETURNING *").format(
@@ -191,6 +219,22 @@ def clinical_router(
     @router.post("/medication-uses", status_code=201)
     def create_use(patient_id: str, payload: MedicationUseCreate, credentials=Security(bearer)):
         return create(patient_id, payload, credentials, "medication-uses")
+
+    @router.post("/allergies", status_code=201)
+    def create_allergy(patient_id: str, payload: AllergyCreate, credentials=Security(bearer)):
+        return create(patient_id, payload, credentials, "allergies")
+
+    @router.post("/immunizations", status_code=201)
+    def create_immunization(patient_id: str, payload: ImmunizationCreate, credentials=Security(bearer)):
+        return create(patient_id, payload, credentials, "immunizations")
+
+    @router.get("/allergies")
+    def list_allergies(patient_id: str, credentials=Security(bearer), limit: int = Query(default=100, ge=1, le=200)):
+        return list_entries(patient_id, "allergies", credentials, limit)
+
+    @router.get("/immunizations")
+    def list_immunizations(patient_id: str, credentials=Security(bearer), limit: int = Query(default=100, ge=1, le=200)):
+        return list_entries(patient_id, "immunizations", credentials, limit)
 
     @router.get("/exam-orders")
     def list_orders(patient_id: str, credentials=Security(bearer), limit: int = Query(default=50, ge=1, le=100)):

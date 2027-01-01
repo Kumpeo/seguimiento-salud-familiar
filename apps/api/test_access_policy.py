@@ -21,9 +21,9 @@ def test_owner_access_is_limited_to_own_family(action):
 
 
 @pytest.mark.parametrize("action", list(Action))
-def test_adult_delegation_only_allows_read(action):
+def test_adult_owner_delegates_each_granted_scope(action):
     grants = (grant(ADULT, Action),)
-    assert allows("adult-b", "home", ADULT, action, grants, NOW) == (action == Action.READ)
+    assert allows("adult-b", "home", ADULT, action, grants, NOW)
 
 
 def test_representation_requires_matching_scope_and_patient():

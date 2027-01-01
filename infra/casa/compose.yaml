@@ -1,0 +1,133 @@
+# Servidor de la casa (MacBook Air 2017 con Ubuntu Server, o cualquier Linux con Docker).
+# La entrada es Tailscale: HTTPS con nombre *.ts.net, solo para los dispositivos de la familia
+# y sin abrir puertos del router. Uso (desde la carpeta del repositorio):
+#   docker compose --env-file /srv/salud/config/salud.env -f infra/casa/compose.yaml up -d --build
+# Memoria esperada en reposo: unos 0,5 GB entre todos los servicios.
+name: salud
+
+x-records-dsn: &records-dsn postgresql://salud:${SALUD_DB_PASSWORD:?}@postgres:5432/salud
+
+volumes:
+  postgres:
+  documentos:
+  espejo:
+  tailscale:
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: salud
+      POSTGRES_USER: salud
+      POSTGRES_PASSWORD: ${SALUD_DB_PASSWORD:?}
+    # Ajuste para un equipo con poca memoria y dos usuarios.
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "salud", "-d", "salud"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Deja las carpetas de documentos a nombre del usuario sin privilegios de la app.
+  permisos:
+    image: busybox:1.37
+    network_mode: none
+    volumes:
+      - documentos:/data/documentos
+      - espejo:/data/espejo
+    command: ["sh", "-c", "chown 65532:65532 /data/documentos /data/espejo && chmod 700 /data/documentos"]
+    restart: "no"
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.pilot
+      args:
+        VITE_SALUD_SYNTHETIC_OCR: "1"
+    image: salud-app
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      SALUD_RECORDS_DSN: *records-dsn
+    command: ["python", "-m", "apps.api.migrate_records"]
+    restart: "no"
+
+  # Tailscale entrega el certificado HTTPS y publica la app (puerto 443) dentro de la red privada.
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    hostname: ${SALUD_TS_NOMBRE:-salud}
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${SALUD_TS_NOMBRE:-salud}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+  # La app comparte la red de Tailscale: recibe ahí el tráfico HTTPS ya descifrado en 127.0.0.1:8000.
+  app:
+    image: salud-app
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      permisos: { condition: service_completed_successfully }
+      tailscale: { condition: service_started }
+    environment:
+      SALUD_PILOT_HOSTS: ${SALUD_HOST:?}
+      SALUD_INTEGRATED_PILOT: "1"
+      SALUD_RECORDS_DSN: *records-dsn
+      SALUD_DOCUMENT_STORAGE_DIR: /data/documentos
+      SALUD_DOCUMENT_MIRROR_DIR: /data/espejo
+      SALUD_DOCUMENT_MAX_BYTES: "10485760"
+      SALUD_SYNTHETIC_OCR: "1"
+    volumes:
+      - documentos:/data/documentos
+      - espejo:/data/espejo
+    command: ["uvicorn", "pilot:app", "--host", "127.0.0.1", "--port", "8000", "--proxy-headers",
+              "--forwarded-allow-ips", "127.0.0.1"]
+
+  # Cada 30 minutos sube a OneDrive las copias legibles nuevas, y una vez al día hace el
+  # respaldo cifrado de la base y los originales (también a OneDrive, 30 días).
+  respaldo:
+    build:
+      context: ../..
+      dockerfile: infra/casa/Dockerfile.respaldo
+    image: salud-respaldo
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      TZ: America/Santiago
+      PGHOST: postgres
+      PGPASSWORD: ${SALUD_DB_PASSWORD:?}
+      SALUD_CONFIG_DIR: /config
+      SALUD_DATA_DIR: /datos
+      SALUD_ONEDRIVE: ${SALUD_ONEDRIVE:-}
+      SALUD_RESPALDO_DIAS_REMOTOS: ${SALUD_RESPALDO_DIAS_REMOTOS:-30}
+    volumes:
+      - documentos:/datos/documentos:ro
+      - espejo:/datos/espejo:ro
+      - ${SALUD_RESPALDOS_DIR:?}:/datos/respaldos
+      # Con escritura: rclone guarda ahí la renovación del permiso de OneDrive.
+      - ${SALUD_CONFIG_DIR:?}:/config
+
+  # Solo para restaurar (ver docs/servidor-macbook.md):
+  #   docker compose ... --profile restaurar run --rm -v <clave-privada>:/clave.txt:ro restaurar /datos/respaldos/<archivo> /clave.txt
+  restaurar:
+    image: salud-respaldo
+    profiles: [restaurar]
+    environment:
+      PGHOST: postgres
+      PGPASSWORD: ${SALUD_DB_PASSWORD:?}
+      SALUD_DATA_DIR: /datos
+    volumes:
+      - documentos:/datos/documentos
+      - ${SALUD_RESPALDOS_DIR:?}:/datos/respaldos:ro
+    entrypoint: ["/opt/salud/restaurar.sh"]

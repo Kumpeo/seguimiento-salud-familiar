@@ -138,8 +138,6 @@ def _active_scopes(conn, record_id: str, subject: str, now: datetime) -> set[str
 def _permissions(record: dict, subject: str, scopes: set[str]) -> list[str]:
     if not record["is_minor"] and record["owner_id"] == subject:
         return list(SCOPES)
-    if not record["is_minor"]:
-        return ["read"] if "read" in scopes else []
     return sorted(scopes)
 
 
@@ -287,16 +285,22 @@ def household_router(dsn: str, authenticate: Callable[[str], str | None]) -> API
             )
             permissions: list[str] = list(SCOPES) if payload.owner_subject == subject else []
             if payload.is_minor:
-                # Quien administra el hogar queda como representante hasta la mayoría de edad.
-                for scope in SCOPES:
-                    conn.execute(
-                        """
-                        INSERT INTO record_grants
-                            (record_id, account_id, scope, starts_at, expires_at, granted_by)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                        """,
-                        (payload.id, subject, scope, now, adulthood(payload.birth_date), subject),
-                    )
+                # Quienes administran el hogar (en el MVP, ambos adultos) quedan como
+                # representantes hasta la mayoría de edad.
+                admins = [row["account_id"] for row in conn.execute(
+                    "SELECT account_id FROM record_memberships WHERE family_id = %s AND role = 'admin'",
+                    (family_id,),
+                ).fetchall()]
+                for admin in admins:
+                    for scope in SCOPES:
+                        conn.execute(
+                            """
+                            INSERT INTO record_grants
+                                (record_id, account_id, scope, starts_at, expires_at, granted_by)
+                            VALUES (%s, %s, %s, %s, %s, %s)
+                            """,
+                            (payload.id, admin, scope, now, adulthood(payload.birth_date), subject),
+                        )
                 permissions = list(SCOPES)
             _audit(conn, subject, family_id, "create_record", "allowed", record_id=payload.id, target=payload.id)
         return RecordView(
@@ -331,7 +335,6 @@ def household_router(dsn: str, authenticate: Callable[[str], str | None]) -> API
                 and payload.account_subject != subject
                 and payload.account_subject != record["owner_id"]
                 and _can_manage(record, subject, membership["role"], _active_scopes(conn, record["id"], subject, now))
-                and (record["is_minor"] or set(payload.scopes) == {"read"})
             )
             limit = adulthood(record["birth_date"]) if record and record["is_minor"] and record["birth_date"] else None
             expires_at = payload.expires_at or limit or datetime(9999, 12, 31, tzinfo=UTC)

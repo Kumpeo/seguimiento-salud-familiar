@@ -1,0 +1,23 @@
+# Avisos semanales de versiones nuevas (sobre todo parches de seguridad).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /apps/api
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      web:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directories: [/, /infra/casa]
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /infra/casa
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
