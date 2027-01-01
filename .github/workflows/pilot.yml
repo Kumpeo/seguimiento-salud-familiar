@@ -25,7 +25,7 @@ jobs:
           - 5432/tcp
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Dirección de la base de ensayo
         run: echo "SALUD_RECORDS_DSN=postgresql://salud:ensayo-ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/salud" >> "$GITHUB_ENV"
       - run: docker build -f Dockerfile.pilot --build-arg VITE_SALUD_SYNTHETIC_OCR=1 -t salud-app .
