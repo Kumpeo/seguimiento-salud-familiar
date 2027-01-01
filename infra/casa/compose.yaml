@@ -33,7 +33,7 @@ services:
 
   # Deja las carpetas de documentos a nombre del usuario sin privilegios de la app.
   permisos:
-    image: busybox:1.37
+    image: busybox:1.38
     network_mode: none
     volumes:
       - documentos:/data/documentos
